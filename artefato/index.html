@@ -1,0 +1,95 @@
+<!DOCTYPE html>
+<html lang="pt-BR">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Mesa de D&amp;D</title>
+  <meta name="claude:search" content="Mesa virtual de D&amp;D 5.5 para jogar com amigos, com fichas de personagem editáveis e um mestre controlado por IA que narra, pede testes e resolve combates. Os jogadores escrevem as ações dos personagens por rodada e rolam os dados pedidos pelo mestre. Visual escuro de fantasia, com narração, cartões de rolagem, grupo, combate e diário. Parecido com Roll20 ou Foundry, em versão narrativa.">
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Cinzel:wght@600&family=Crimson+Pro:wght@400;600&family=Inter:wght@400;600&display=swap">
+  <link rel="stylesheet" href="estilo.css">
+</head>
+<body>
+  <div id="mesa" class="mesa">
+    <header class="topo">
+      <div>
+        <h1 id="titulo">Mesa de D&amp;D</h1>
+        <span id="status" class="status">Conectando à mesa…</span>
+      </div>
+    </header>
+
+    <section class="principal">
+      <p id="faixa" class="faixa" hidden></p>
+      <div id="feed" class="feed" aria-live="polite">
+        <div id="vazio" class="vazio">
+          <h2>A mesa está pronta</h2>
+          <p>Crie sua ficha na aba Ficha. Quando o anfitrião começar, a narração aparece aqui e cada um escreve a ação do seu personagem.</p>
+        </div>
+      </div>
+      <div class="compositor">
+        <div class="abas-compositor">
+          <button data-modo="acao" class="ativo" id="modo-acao">Ação do personagem</button>
+          <button data-modo="chat" id="modo-chat">Chat do grupo</button>
+        </div>
+        <label for="texto" class="dica" style="margin:0">Sua ação nesta rodada</label>
+        <textarea id="texto" rows="3" placeholder="O que seu personagem faz?"></textarea>
+        <div class="linha">
+          <span class="dica">Enter envia · Shift+Enter quebra linha · no chat, /r 1d20+3 rola dados</span>
+          <button id="enviar">Enviar</button>
+        </div>
+      </div>
+    </section>
+
+    <aside class="lateral">
+      <nav class="abas">
+        <button data-aba="grupo" class="ativo">Grupo</button>
+        <button data-aba="ficha">Ficha</button>
+        <button data-aba="combate">Combate</button>
+        <button data-aba="diario">Diário</button>
+        <button data-aba="mestre" id="aba-mestre" hidden>Mestre</button>
+      </nav>
+      <div id="painel-grupo" class="painel"></div>
+      <div id="painel-ficha" class="painel" hidden></div>
+      <div id="painel-combate" class="painel" hidden></div>
+      <div id="painel-diario" class="painel" hidden></div>
+      <div id="painel-mestre" class="painel" hidden>
+        <h3>Preparar a mesa</h3>
+        <label>Título da aventura <input id="m-titulo" maxlength="100"></label>
+        <label>Cenário (os jogadores leem) <textarea id="m-cenario" rows="5" maxlength="12000"></textarea></label>
+        <label>Orientação privada (só o mestre IA lê) <textarea id="m-orientacao" rows="8" maxlength="20000"></textarea></label>
+        <button id="m-salvar" class="secundario">Salvar preparação</button>
+        <h3 style="margin-top:1em">Conduzir</h3>
+        <label>Modelo do mestre
+          <select id="m-modelo">
+            <option value="default">Padrão (equilibrado)</option>
+            <option value="complex">Mais capaz (mais lento, gasta mais)</option>
+            <option value="quick">Rápido (mais simples)</option>
+          </select>
+        </label>
+        <label class="check-linha"><input type="checkbox" id="m-auto" checked> Resolver sozinho quando todos enviarem a ação</label>
+        <button id="m-comecar">Começar aventura</button>
+        <button id="m-resolver" class="secundario">Resolver rodada agora</button>
+        <button id="m-parar" class="secundario" hidden>Parar o mestre</button>
+        <p class="dica">O mestre roda no seu navegador e usa o seu plano do Claude. Deixe esta página aberta enquanto jogam.</p>
+        <details>
+          <summary>Resumo da campanha (o que o mestre lembra)</summary>
+          <p id="m-resumo" class="dica" style="white-space:pre-wrap"></p>
+        </details>
+      </div>
+    </aside>
+  </div>
+
+  <dialog id="dialogo-rolagem">
+    <p class="dica">O mestre pede</p>
+    <h2 id="rolagem-descricao"></h2>
+    <button id="rolagem-botao" class="grande">Rolar o d20</button>
+    <p class="dica">Se você não rolar em <span id="rolagem-tempo"></span> s, a mesa rola por você.</p>
+  </dialog>
+  <div id="aviso" class="aviso" role="status"></div>
+
+  <script src="regras.js"></script>
+  <script src="ficha.js"></script>
+  <script src="mestre.js"></script>
+  <script src="app.js"></script>
+</body>
+</html>

@@ -1,0 +1,573 @@
+// Liga a mesa às capacidades do artefato: db (estado compartilhado), room
+// (pedidos de rolagem e narração ao vivo), user (quem é quem) e sample (o mestre).
+"use strict";
+{
+  const R = Regras;
+  const $ = (s) => document.querySelector(s);
+  const ROLAR_SEGUNDOS = 45;
+
+  // ---------- estado local ----------
+  let db = null, room = null, user = null, sample = null;
+  let eu = null, souDono = false, possoEscrever = true;
+  let estado = {};          // mesa/estado (público)
+  let fichas = {};          // uid -> ficha
+  let acoes = {};           // uid -> {rodada, texto}
+  let nomes = {};           // uid -> nome no Claude
+  let online = new Set();   // uids com a página aberta
+  let modo = "acao";
+  let narracaoAoVivo = null;
+  let pedidoAtual = null;
+  let fichaAberta = null;
+  const renderizados = new Set();
+  // Só do anfitrião:
+  let privado = { orientacao: "", resumo: "", segredos: [], criaturas: {} };
+  let historico = [];       // [{n, entrada, saida}]
+  let rodando = false, controle = null;
+  const pendentes = new Map(); // id do pedido de rolagem -> {uid, resolver}
+
+  // ---------- utilidades ----------
+  function aviso(texto, erro = false) {
+    const a = $("#aviso");
+    a.textContent = texto;
+    a.className = "aviso visivel" + (erro ? " erro" : "");
+    clearTimeout(aviso.t);
+    aviso.t = setTimeout(() => (a.className = "aviso"), 4000);
+  }
+  function faixa(texto) { const f = $("#faixa"); f.textContent = texto || ""; f.hidden = !texto; }
+  const nomeDe = (uid) => nomes[uid] || "Jogador";
+
+  const filas = new Map();
+  function gravar(caminho, dados) {
+    // Uma escrita por vez em cada documento.
+    const anterior = filas.get(caminho) || Promise.resolve();
+    const proxima = anterior.catch(() => {}).then(() => db.doc(caminho).set(dados));
+    filas.set(caminho, proxima);
+    return proxima;
+  }
+
+  function sanearFicha(f) {
+    const base = fichaVazia("");
+    const x = { ...base, ...(f || {}) };
+    x.atributos = { ...base.atributos, ...(f?.atributos || {}) };
+    x.conjuracao = { ...base.conjuracao, ...(f?.conjuracao || {}) };
+    x.conjuracao.espacos_max = [...(x.conjuracao.espacos_max || []), ...Array(9).fill(0)].slice(0, 9).map((n) => +n || 0);
+    x.conjuracao.espacos_usados = [...(x.conjuracao.espacos_usados || []), ...Array(9).fill(0)].slice(0, 9).map((n) => +n || 0);
+    x.moedas = { ...base.moedas, ...(f?.moedas || {}) };
+    x.salvaguardas_morte = { ...base.salvaguardas_morte, ...(f?.salvaguardas_morte || {}) };
+    for (const k of ["ataques", "recursos", "condicoes", "pericias_proficientes", "pericias_especialista", "salvaguardas_proficientes"]) {
+      if (!Array.isArray(x[k])) x[k] = [];
+    }
+    for (const k of ["nivel", "ca", "pv_max", "pv_atual", "pv_temp", "exaustao", "dados_de_vida_restantes", "bonus_iniciativa_extra"]) x[k] = +x[k] || 0;
+    x.nivel = Math.min(20, Math.max(1, x.nivel));
+    x.pv_max = Math.max(1, x.pv_max);
+    x.nome = String(x.nome || "Sem nome").slice(0, 60);
+    return x;
+  }
+
+  // ---------- feed ----------
+  function el2(tag, cls, ...filhos) { return el(tag, cls ? { class: cls } : {}, ...filhos); }
+
+  function dadosHtml(lista, usado) {
+    let marcou = false;
+    return (lista || []).map((v) => {
+      const desc = lista.length > 1 && (v !== usado || marcou);
+      if (!desc) marcou = true;
+      return el2("span", "dado" + (desc ? " descartado" : ""), v);
+    });
+  }
+  const resultado = (s) => (s === true ? el2("span", "ok", "sucesso") : s === false ? el2("span", "nok", "falha") : null);
+
+  function noDoEvento(ev) {
+    const mec = (...f) => el2("div", "ev mecanica", ...f);
+    const motivo = ev.motivo ? el2("span", "motivo", `(${ev.motivo})`) : null;
+    switch (ev.tipo) {
+      case "narracao": return el2("div", "ev narracao", ev.texto);
+      case "acao": return el2("div", "ev acao", el2("span", "quem", `${ev.quem}: `), ev.texto);
+      case "chat": return el2("div", "ev chat", el2("span", "quem", `${nomeDe(ev.por)}: `), ev.texto);
+      case "sistema": return el2("div", "ev sistema", ev.texto);
+      case "rolagem": return mec(el2("span", "quem", ev.quem), ev.descricao, ...dadosHtml(ev.dados, ev.total - ev.bonus),
+        `${R.sinal(ev.bonus)} =`, el2("span", "total", ev.total), ev.cd != null ? `CD ${ev.cd}` : null, resultado(ev.sucesso), motivo);
+      case "ataque": return mec(el2("span", "quem", ev.quem), `${ev.ataque} → ${ev.alvo}`, ...dadosHtml(ev.dados, ev.natural),
+        `${R.sinal(ev.bonus)} =`, el2("span", "total", ev.total),
+        ev.critico ? el2("span", "ok", "crítico") : ev.acertou ? el2("span", "ok", "acertou") : el2("span", "nok", "errou"),
+        ev.acertou ? `${ev.dano} de dano (${ev.detalhe_dano})` : null, ev.efeito ? el2("b", null, ev.efeito) : null);
+      case "dano": return mec(`Dano${ev.tipo_dano ? " " + ev.tipo_dano : ""}:`, el2("span", "total", ev.total), `(${ev.detalhe})`,
+        (ev.alvos || []).map((a) => `${a.nome} −${a.dano}${a.efeito ? ` (${a.efeito})` : ""}`).join(" · "), motivo);
+      case "cura": return mec(el2("span", "quem", ev.quem), ev.temporarios ? "recebe PV temporários:" : "recupera",
+        el2("span", "total ok", ev.valor), `(${ev.detalhe})`, ev.efeito || null, motivo);
+      case "rolagem_livre": return mec(el2("span", "quem", ev.quem || nomeDe(ev.por)), `rola ${ev.expressao}:`, ev.detalhe, "=", el2("span", "total", ev.total), motivo);
+      case "morte": return mec(el2("span", "quem", ev.quem), "salvaguarda contra a morte:", el2("span", "dado", ev.natural),
+        el2("b", null, ev.efeito), `(${ev.sucessos} sucessos, ${ev.falhas} falhas)`);
+      case "combate": return mec(el2("b", null, "Combate!"), "Iniciativa: " + (ev.ordem || []).map((p) => `${p.nome} ${p.iniciativa}`).join(", "));
+      case "fim_combate": return el2("div", "ev sistema", "O combate terminou.");
+      case "criaturas": return el2("div", "ev sistema", `Entram em cena: ${(ev.nomes || []).join(", ")}`);
+      case "diario": return el2("div", "ev sistema", `Diário: ${ev.texto}`);
+      default: return null;
+    }
+  }
+
+  function adicionarEventos(docs) {
+    const feed = $("#feed");
+    const noFim = feed.scrollHeight - feed.scrollTop - feed.clientHeight < 80;
+    let algum = false;
+    for (const d of docs) {
+      if (renderizados.has(d.id)) continue;
+      const no = noDoEvento(d.data() || {});
+      renderizados.add(d.id);
+      if (!no) continue;
+      no.dataset.id = d.id;
+      // Mantém a ordem por tempo, mesmo que um evento chegue atrasado.
+      const t = d.data().t || 0;
+      no.dataset.t = t;
+      let depois = null;
+      for (const filho of feed.querySelectorAll(".ev[data-t]")) if (+filho.dataset.t > t) { depois = filho; break; }
+      if (narracaoAoVivo && !depois) depois = narracaoAoVivo;
+      feed.insertBefore(no, depois);
+      algum = true;
+    }
+    if (algum) {
+      $("#vazio")?.remove();
+      if (noFim) feed.scrollTop = feed.scrollHeight;
+    }
+  }
+
+  async function log(ev) {
+    if (!db) return;
+    const id = Date.now().toString(36) + "-" + Math.random().toString(36).slice(2, 8);
+    await db.collection("log").doc(id).set({ ...ev, t: Date.now(), por: eu || null });
+  }
+
+  // ---------- desenho ----------
+  function personagens() {
+    const usados = {};
+    return Object.entries(fichas).map(([uid, f]) => {
+      let id = R.ident(f.nome), n = 2;
+      while (usados[id]) id = `${R.ident(f.nome)}-${n++}`;
+      usados[id] = true;
+      return { uid, id, ficha: f, jogador: nomeDe(uid) };
+    });
+  }
+
+  function desenhar() {
+    $("#titulo").textContent = estado.titulo || "Mesa de D&D";
+    document.title = estado.titulo ? `${estado.titulo} · Mesa de D&D` : "Mesa de D&D";
+    const status = $("#status");
+    status.classList.toggle("ocupado", !!estado.ocupado);
+    if (estado.ocupado) status.textContent = "O mestre está narrando…";
+    else if (estado.fase !== "jogo") status.textContent = souDono ? "Prepare a mesa na aba Mestre e comece quando o grupo tiver fichas." : "Preparação: crie sua ficha. O anfitrião começa a aventura.";
+    else {
+      const faltam = Object.keys(fichas).filter((u) => online.has(u) && acoes[u]?.rodada !== estado.rodada).map((u) => fichas[u].nome);
+      status.textContent = `Rodada ${estado.rodada}` + (faltam.length ? ` · aguardando: ${faltam.join(", ")}` : " · todos enviaram");
+    }
+    if (estado.erro && souDono) faixa(estado.erro);
+    $("#aba-mestre").hidden = !souDono;
+    $("#enviar").disabled = !possoEscrever || (modo === "acao" && (estado.fase !== "jogo" || !fichas[eu]));
+    desenharGrupo();
+    desenharCombate();
+    desenharDiario();
+    desenharMestre();
+    const pf = $("#painel-ficha");
+    if (!pf.hidden && !pf.dataset.editando) desenharFicha();
+  }
+
+  function desenharGrupo() {
+    const p = $("#painel-grupo");
+    p.replaceChildren();
+    const lista = personagens();
+    if (!lista.length) p.append(el2("p", "dica", "Ninguém criou ficha ainda."));
+    for (const { uid, ficha: f } of lista) {
+      const fr = Math.max(0, Math.min(1, f.pv_atual / f.pv_max));
+      const tags = [
+        el2("span", "tag" + (online.has(uid) ? " vivo" : ""), online.has(uid) ? "online" : "offline"),
+        estado.fase === "jogo" && acoes[uid]?.rodada === estado.rodada ? el2("span", "tag feito", "ação enviada") : null,
+      ];
+      p.append(el2("div", "pj",
+        el("div", { class: "linha" }, el2("span", "nome", f.nome), el2("span", null, ...tags)),
+        el2("div", "dica", `${f.especie} ${f.classe} ${f.nivel} · ${nomeDe(uid)}`),
+        el("div", { class: "pv" + (fr <= 0.3 ? " baixo" : "") }, el("div", { style: `width:${fr * 100}%` })),
+        el("div", { class: "linha" }, el2("span", null, `PV ${f.pv_atual}/${f.pv_max}${f.pv_temp ? ` (+${f.pv_temp})` : ""} · CA ${f.ca}`),
+          el("button", { class: "secundario mini", onclick: () => { fichaAberta = uid; trocarAba("ficha"); } }, "ficha")),
+        f.condicoes.length || f.exaustao ? el2("div", "dica", [...f.condicoes, f.exaustao ? `exaustão ${f.exaustao}` : null].filter(Boolean).join(", ")) : null,
+      ));
+    }
+  }
+
+  function desenharFicha() {
+    const painel = $("#painel-ficha");
+    delete painel.dataset.editando;
+    const alvo = fichaAberta || eu;
+    const minha = alvo === eu;
+    const ficha = fichas[alvo];
+    const corpo = el2("div");
+    painel.replaceChildren(
+      el("div", { class: "linha" }, el2("h3", null, minha ? "Minha ficha" : `Ficha de ${ficha?.nome || ""}`),
+        minha ? null : el("button", { class: "secundario mini", onclick: () => { fichaAberta = null; desenharFicha(); } }, "voltar à minha")),
+      corpo);
+    if (!eu) return corpo.append(el2("p", "dica", "Entre na sua conta do Claude para criar uma ficha."));
+    if (!ficha && minha) corpo.before(el2("p", "dica", "Preencha com os dados do seu personagem (do livro, do papel ou do D&D Beyond) e salve."));
+    EditorFicha.render(corpo, ficha || null, {
+      editavel: possoEscrever && (minha || souDono),
+      nomePadrao: "",
+      aoErro: (t) => aviso(t, true),
+      aoSalvar: async (dados) => {
+        try {
+          await gravar(`fichas/${alvo}`, sanearFicha(dados));
+          delete painel.dataset.editando;
+          aviso("Ficha salva.");
+        } catch (e) { aviso("Não consegui salvar a ficha: " + (e.message || e.code), true); }
+      },
+    });
+    corpo.addEventListener("input", () => (painel.dataset.editando = "1"));
+  }
+
+  function desenharCombate() {
+    const p = $("#painel-combate");
+    p.replaceChildren();
+    const cb = estado.combate;
+    if (cb) p.append(el2("h3", null, `Combate · rodada ${cb.rodada}`), el2("ol", null, ...cb.ordem.map((x) => el2("li", null, `${x.nome} (${x.iniciativa})`))));
+    else p.append(el2("p", "dica", "Sem combate no momento."));
+    const cr = estado.criaturas || [];
+    if (cr.length) p.append(el2("h3", null, "Criaturas"), ...cr.map((c) => el2("div", "pj",
+      el("div", { class: "linha" }, el2("span", "nome", c.nome), el2("span", "tag", c.aliado ? "aliado" : c.estado)),
+      c.condicoes?.length ? el2("div", "dica", c.condicoes.join(", ")) : null)));
+  }
+
+  function desenharDiario() {
+    const p = $("#painel-diario");
+    p.replaceChildren(el2("h3", null, "Diário da campanha"));
+    if (estado.cenario) p.append(el("details", { open: estado.fase !== "jogo" }, el2("summary", null, "Cenário"), el("p", { style: "white-space:pre-wrap" }, estado.cenario)));
+    const d = estado.diario || [];
+    p.append(d.length ? el2("ul", null, ...d.map((t) => el2("li", null, t))) : el2("p", "dica", "O mestre anota aqui os fatos importantes."));
+  }
+
+  function desenharMestre() {
+    if (!souDono) return;
+    const ocioso = !estado.ocupado && !rodando;
+    $("#m-comecar").hidden = estado.fase === "jogo";
+    $("#m-resolver").hidden = estado.fase !== "jogo";
+    $("#m-comecar").disabled = $("#m-resolver").disabled = !ocioso || !sample;
+    $("#m-parar").hidden = !rodando;
+    for (const [id, v] of [["m-titulo", estado.titulo], ["m-cenario", estado.cenario], ["m-orientacao", privado.orientacao]]) {
+      const c = document.getElementById(id);
+      if (document.activeElement !== c && !c.dataset.editado) c.value = v || "";
+    }
+    $("#m-resumo").textContent = privado.resumo || "Ainda vazio. Depois de algumas rodadas, o mestre resume o começo da campanha aqui.";
+  }
+
+  function trocarAba(nome) {
+    document.querySelectorAll(".abas button").forEach((b) => b.classList.toggle("ativo", b.dataset.aba === nome));
+    document.querySelectorAll(".painel").forEach((p) => (p.hidden = p.id !== `painel-${nome}`));
+    if (nome === "ficha") desenharFicha();
+  }
+
+  // ---------- ações dos jogadores ----------
+  async function enviarTexto() {
+    const caixa = $("#texto");
+    const texto = caixa.value.trim().slice(0, 2000);
+    if (!texto || !db || !eu) return;
+    try {
+      if (modo === "chat") {
+        if (texto.startsWith("/r ")) {
+          const rol = R.rolar(texto.slice(3).trim());
+          await log({ tipo: "rolagem_livre", expressao: rol.expressao, detalhe: R.detalhe(rol), total: rol.total });
+        } else await log({ tipo: "chat", texto: texto.slice(0, 500) });
+      } else {
+        if (estado.fase !== "jogo") return aviso("A aventura ainda não começou.", true);
+        if (!fichas[eu]) return aviso("Crie sua ficha antes de agir.", true);
+        await gravar(`acoes/${eu}`, { rodada: estado.rodada, texto, t: Date.now() });
+        await log({ tipo: "acao", quem: fichas[eu].nome, texto });
+      }
+      caixa.value = "";
+    } catch (e) {
+      aviso(e instanceof R.ErroRegra ? e.message : "Não consegui enviar: " + (e.message || e.code), true);
+    }
+  }
+
+  // ---------- pedido de rolagem ----------
+  function mostrarPedido(d) {
+    pedidoAtual = d.id;
+    $("#rolagem-descricao").textContent = d.descricao;
+    let resta = d.segundos || ROLAR_SEGUNDOS;
+    $("#rolagem-tempo").textContent = resta;
+    clearInterval(mostrarPedido.t);
+    mostrarPedido.t = setInterval(() => {
+      resta -= 1;
+      $("#rolagem-tempo").textContent = Math.max(0, resta);
+      if (resta <= 0) fecharPedido();
+    }, 1000);
+    if (!$("#dialogo-rolagem").open) $("#dialogo-rolagem").showModal();
+    $("#rolagem-botao").focus();
+  }
+  function fecharPedido() {
+    clearInterval(mostrarPedido.t);
+    pedidoAtual = null;
+    if ($("#dialogo-rolagem").open) $("#dialogo-rolagem").close();
+  }
+
+  // ---------- anfitrião: o mestre ----------
+  let trabalho = null; // cópias de trabalho durante uma rodada
+  const mesa = {
+    get estado() { return estado; },
+    get privado() { return privado; },
+    get acoes() { return acoes; },
+    get historico() { return historico; },
+    orientacaoNova: null,
+    porId: {},
+    personagens() { return trabalho.lista; },
+    entidade(id) {
+      const p = trabalho.lista.find((x) => x.id === id);
+      if (p) return p.ficha;
+      if (privado.criaturas[id]) return privado.criaturas[id];
+      throw new R.ErroRegra(`id '${id}' não existe. Ids válidos: ${[...trabalho.lista.map((x) => x.id), ...Object.keys(privado.criaturas)].join(", ") || "nenhum"}`);
+    },
+    fichaDe(id) {
+      const p = trabalho.lista.find((x) => x.id === id);
+      if (!p) throw new R.ErroRegra(`'${id}' não é um personagem. Personagens: ${trabalho.lista.map((x) => x.id).join(", ")}`);
+      return p.ficha;
+    },
+    async salvar(id) {
+      const p = trabalho.lista.find((x) => x.id === id);
+      if (p) await gravar(`fichas/${p.uid}`, p.ficha);
+      else if (privado.criaturas[id]) { await mesa.salvarPrivado(); await mesa.publicarEstado(); }
+    },
+    async salvarPrivado() { await gravar(`data/users/${eu}/mestre`, privado); },
+    async publicarEstado() {
+      estado.criaturas = Object.values(privado.criaturas).map((c) => ({ id: c.id, nome: c.nome, estado: R.estadoVisivel(c), condicoes: c.condicoes || [], aliado: !!c.aliado }));
+      await gravar("mesa/estado", { ...estado });
+    },
+    log,
+    async pedirRolagem(id, descricao) {
+      const p = trabalho.lista.find((x) => x.id === id);
+      if (!p || !room || !online.has(p.uid)) return;
+      const pid = Math.random().toString(36).slice(2, 10);
+      await new Promise((resolver) => {
+        const fim = setTimeout(() => { pendentes.delete(pid); resolver(); }, ROLAR_SEGUNDOS * 1000);
+        pendentes.set(pid, { uid: p.uid, resolver: () => { clearTimeout(fim); pendentes.delete(pid); resolver(); } });
+        room.emit("pedido", { id: pid, para: p.uid, descricao, segundos: ROLAR_SEGUNDOS }).catch(() => pendentes.get(pid)?.resolver());
+      });
+    },
+    sample: (...a) => sample(...a),
+  };
+
+  async function conduzir(abertura) {
+    if (rodando || !sample) return;
+    rodando = true;
+    controle = new AbortController();
+    trabalho = { lista: personagens().map((p) => ({ ...p, ficha: structuredClone(sanearFicha(p.ficha)) })) };
+    estado.ocupado = true;
+    estado.erro = null;
+    faixa("");
+    desenhar();
+    await mesa.publicarEstado().catch(() => {});
+    let ultimoEnvio = 0;
+    const emitir = (texto) => room?.emit("narrando", { texto: texto.length > 3500 ? "…" + texto.slice(-3500) : texto }).catch(() => {});
+    try {
+      const r = await Mestre.rodada(mesa, {
+        abertura, modelo: $("#m-modelo").value, signal: controle.signal,
+        onText: ({ text }) => {
+          mostrarNarracao(text);
+          if (Date.now() - ultimoEnvio > 500) { ultimoEnvio = Date.now(); emitir(text); }
+        },
+      });
+      await log({ tipo: "narracao", texto: r.narracao });
+      const n = (historico.at(-1)?.n || 0) + 1;
+      const item = { n, entrada: r.entrada, saida: r.saida };
+      historico.push(item);
+      await gravar(`data/users/${eu}/lists/conversa/${"r" + String(n).padStart(5, "0")}`, item);
+      if (abertura) estado.fase = "jogo";
+      estado.rodada = (estado.rodada || 0) + 1;
+      if (estado.combate && !abertura) estado.combate.rodada += 1;
+      mesa.orientacaoNova = null;
+      if (r.truncated) estado.erro = "A narração foi cortada no meio. Se precisar, peça ao mestre para continuar.";
+      await resumirSePreciso();
+    } catch (e) {
+      console.error("mestre:", e?.code, e?.message);
+      const msg = {
+        cancelled: "Você parou o mestre. As jogadas já feitas valem; clique em Resolver para tentar de novo.",
+        rate_limited: "Limite de uso do seu plano do Claude. Espere um pouco e clique em Resolver.",
+        refused: "O Claude não quis narrar esta rodada. Peça aos jogadores para reformular as ações.",
+        not_granted: "Você não autorizou esta página a usar o Claude. Recarregue e permita para o mestre funcionar.",
+        prompt_too_large: "A conversa ficou grande demais. Clique em Resolver de novo; o mestre resume o começo.",
+      }[e?.code] || `O mestre falhou (${e?.code || e?.message || e}). Clique em Resolver para tentar de novo.`;
+      estado.erro = msg;
+      if (e?.code === "prompt_too_large") await resumirSePreciso(true).catch(() => {});
+      await log({ tipo: "sistema", texto: "O mestre parou no meio da rodada. O anfitrião pode tentar de novo." }).catch(() => {});
+    } finally {
+      fimNarracao();
+      room?.emit("fim", {}).catch(() => {});
+      estado.ocupado = false;
+      await mesa.publicarEstado().catch(() => {});
+      rodando = false;
+      controle = null;
+      trabalho = null;
+      desenhar();
+      podarLog();
+    }
+  }
+
+  async function resumirSePreciso(forcar = false) {
+    if (!forcar && historico.length <= 14) return;
+    const r = await Mestre.resumir(mesa, $("#m-modelo").value).catch(() => null);
+    if (!r) return;
+    const removidas = historico.splice(0, r.removidas);
+    privado.resumo = r.resumo;
+    await mesa.salvarPrivado();
+    for (const h of removidas) await db.doc(`data/users/${eu}/lists/conversa/${"r" + String(h.n).padStart(5, "0")}`).delete().catch(() => {});
+  }
+
+  async function podarLog() {
+    // O banco tem limite de documentos: guarda só os ~700 eventos mais recentes.
+    try {
+      const todos = await db.collection("log").orderBy("t", "asc").limit(1000).get();
+      if (todos.size <= 700) return;
+      for (const d of todos.docs.slice(0, todos.size - 700)) await db.doc(`log/${d.id}`).delete();
+    } catch { /* tenta de novo na próxima rodada */ }
+  }
+
+  function talvezResolverSozinho() {
+    if (!souDono || rodando || estado.ocupado || estado.fase !== "jogo" || !$("#m-auto").checked || !conduzir.autorizado) return;
+    const presentes = Object.keys(fichas).filter((u) => online.has(u) || !room);
+    if (presentes.length && presentes.every((u) => acoes[u]?.rodada === estado.rodada)) conduzir(false);
+  }
+
+  // ---------- narração ao vivo ----------
+  function mostrarNarracao(texto) {
+    if (!narracaoAoVivo) {
+      narracaoAoVivo = el2("div", "ev narracao ao-vivo");
+      $("#vazio")?.remove();
+      $("#feed").append(narracaoAoVivo);
+    }
+    narracaoAoVivo.textContent = texto;
+    const feed = $("#feed");
+    feed.scrollTop = feed.scrollHeight;
+  }
+  function fimNarracao() { narracaoAoVivo?.remove(); narracaoAoVivo = null; }
+
+  // ---------- eventos da interface ----------
+  document.querySelectorAll(".abas button").forEach((b) => b.addEventListener("click", () => {
+    if (b.dataset.aba === "ficha") fichaAberta = null;
+    trocarAba(b.dataset.aba);
+  }));
+  document.querySelectorAll(".abas-compositor button").forEach((b) => b.addEventListener("click", () => {
+    modo = b.dataset.modo;
+    document.querySelectorAll(".abas-compositor button").forEach((x) => x.classList.toggle("ativo", x === b));
+    $("#texto").placeholder = modo === "acao" ? "O que seu personagem faz?" : "Fale com o grupo (o mestre não lê). /r 1d20+3 para rolar.";
+    document.querySelector('label[for="texto"]').textContent = modo === "acao" ? "Sua ação nesta rodada" : "Mensagem para o grupo";
+    desenhar();
+  }));
+  $("#enviar").addEventListener("click", enviarTexto);
+  $("#texto").addEventListener("keydown", (e) => { if (e.key === "Enter" && !e.shiftKey) { e.preventDefault(); enviarTexto(); } });
+  $("#rolagem-botao").addEventListener("click", () => {
+    if (pedidoAtual) room?.emit("rolei", { id: pedidoAtual }).catch(() => {});
+    fecharPedido();
+  });
+  $("#dialogo-rolagem").addEventListener("cancel", (e) => e.preventDefault());
+  for (const id of ["m-titulo", "m-cenario", "m-orientacao"]) document.getElementById(id).addEventListener("input", (e) => (e.target.dataset.editado = "1"));
+  $("#m-salvar").addEventListener("click", async () => {
+    estado.titulo = $("#m-titulo").value.trim().slice(0, 100);
+    estado.cenario = $("#m-cenario").value.slice(0, 12000);
+    const nova = $("#m-orientacao").value.slice(0, 20000);
+    if (nova !== privado.orientacao && estado.fase === "jogo") mesa.orientacaoNova = nova;
+    privado.orientacao = nova;
+    try {
+      await mesa.salvarPrivado();
+      await mesa.publicarEstado();
+      for (const id of ["m-titulo", "m-cenario", "m-orientacao"]) delete document.getElementById(id).dataset.editado;
+      aviso("Preparação salva.");
+    } catch (e) { aviso("Não consegui salvar: " + (e.message || e.code), true); }
+  });
+  $("#m-comecar").addEventListener("click", () => {
+    if (!Object.keys(fichas).length) return aviso("Ninguém tem ficha ainda.", true);
+    conduzir.autorizado = true;
+    conduzir(true);
+  });
+  $("#m-resolver").addEventListener("click", () => { conduzir.autorizado = true; conduzir(false); });
+  $("#m-parar").addEventListener("click", () => controle?.abort());
+  window.addEventListener("beforeunload", (e) => { if (rodando) { e.preventDefault(); e.returnValue = ""; } });
+
+  // ---------- inicialização ----------
+  async function iniciar() {
+    [db, room, user, sample] = await Promise.all(["db", "room", "user", "sample"].map((n) => claude.use(n)));
+    if (!db) {
+      $("#status").textContent = "Sem acesso aos dados da mesa.";
+      faixa("Abra esta mesa pelo claude.ai, entrando na sua conta, para jogar.");
+      return;
+    }
+    eu = user ? await user.id() : null;
+    souDono = user ? !!(await user.isOwner()) : false;
+    const pode = user ? await user.can("data.write") : null;
+    possoEscrever = pode !== false;
+    if (!eu) faixa("Entre na sua conta do Claude para criar uma ficha e jogar.");
+    else if (!possoEscrever) faixa("Você pode assistir, mas não jogar: peça ao anfitrião para convidar você como Editor.");
+    if (souDono && sample) {
+      const lim = await sample.limits().catch(() => null);
+      if (lim && !lim.tools) { sample = null; faixa("Este aplicativo do Claude não roda o mestre (faltam ferramentas). Abra a mesa no navegador, em claude.ai."); }
+    } else if (souDono && !sample) faixa("O Claude não está disponível nesta visualização, então o mestre não pode rodar aqui.");
+
+    const carregando = setTimeout(() => { if (!estado.titulo) $("#status").textContent = "Os dados da mesa ainda não chegaram…"; }, 10000);
+    db.doc("mesa/estado").onSnapshot((s) => {
+      clearTimeout(carregando);
+      // Durante uma rodada, o anfitrião mantém o próprio estado (ele é quem escreve).
+      if (!rodando) estado = s.exists ? structuredClone(s.data()) : { fase: "preparacao", rodada: 0 };
+      desenhar();
+    }, (e) => faixa("Perdi a conexão com a mesa (" + e.code + "). Recarregue a página."));
+    db.collection("fichas").onSnapshot((s) => {
+      fichas = Object.fromEntries(s.docs.map((d) => [d.id, sanearFicha(d.data())]));
+      resolverNomes(Object.keys(fichas));
+      desenhar();
+      talvezResolverSozinho();
+    });
+    db.collection("acoes").onSnapshot((s) => {
+      acoes = Object.fromEntries(s.docs.map((d) => [d.id, d.data()]));
+      desenhar();
+      talvezResolverSozinho();
+    });
+    db.collection("log").orderBy("t", "desc").limit(300).onSnapshot((s) => {
+      const docs = [...s.docs].reverse();
+      resolverNomes(docs.map((d) => d.data().por).filter(Boolean));
+      adicionarEventos(docs);
+    });
+    if (souDono && eu) {
+      const p = await db.doc(`data/users/${eu}/mestre`).get().catch(() => null);
+      if (p?.exists) privado = { ...privado, ...structuredClone(p.data()) };
+      privado.criaturas ||= {};
+      const h = await db.collection(`data/users/${eu}/lists/conversa`).orderBy("n", "asc").get().catch(() => null);
+      historico = h ? h.docs.map((d) => d.data()) : [];
+      desenhar();
+    }
+    if (room) {
+      room.presence({ uid: eu }).catch(() => {});
+      room.onPeers(({ peers }) => {
+        online = new Set(peers.filter((p) => p.kind === "viewer").map((p) => p.by || p.presence?.uid).filter(Boolean));
+        resolverNomes([...online]);
+        desenhar();
+        talvezResolverSozinho();
+      });
+      room.on("pedido", (m) => { if (m.data?.para === eu) mostrarPedido(m.data); });
+      room.on("rolei", (m) => {
+        const p = pendentes.get(m.data?.id);
+        if (p && (!m.by || m.by === p.uid)) p.resolver();
+      });
+      room.on("narrando", (m) => { if (!m.sameTab && typeof m.data?.texto === "string") mostrarNarracao(m.data.texto); });
+      room.on("fim", (m) => { if (!m.sameTab) fimNarracao(); fecharPedido(); });
+    }
+    desenhar();
+    if (!fichas[eu] && eu) trocarAba("ficha");
+  }
+
+  async function resolverNomes(uids) {
+    const faltam = [...new Set(uids)].filter((u) => u && !(u in nomes));
+    if (!faltam.length || !user?.profiles) return;
+    faltam.forEach((u) => (nomes[u] = ""));
+    try {
+      const ps = await user.profiles(faltam);
+      for (const u of faltam) nomes[u] = ps?.[u]?.name || "";
+      desenhar();
+    } catch { /* nomes ficam como "Jogador" */ }
+  }
+
+  if (window.claude?.use) iniciar().catch((e) => { faixa("Erro ao abrir a mesa: " + (e.message || e)); });
+  else {
+    $("#status").textContent = "Abra esta página pelo claude.ai para jogar.";
+  }
+}
