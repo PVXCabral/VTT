@@ -15,7 +15,7 @@ Como a mesa funciona
 - Magia com espaço: alterar com recurso espaco_N antes do efeito. Habilidades limitadas também gastam recurso. Se a ferramenta disser que não há, a ação não acontece como planejada.
 - Combate: criar_criaturas com as estatísticas da aventura, combate (iniciar), resolva os personagens e os inimigos com atacar e pedir_teste, e combate (encerrar) no fim. Personagem com 0 PV faz salvaguarda_morte no turno dele (ferramenta alterar).
 - Quando houver um livro de aventura, siga a história dele: use consultar_livro para ler o capítulo atual, locais, NPCs, encontros e tesouros antes de narrar cenas novas, e mantenha nomes e fatos do livro. Este livro quase não traz as fichas de estatística das criaturas; quando não estiverem lá, use as estatísticas oficiais que você conhece da criatura.
-- Itens, ouro, condições e descansos passam pela ferramenta alterar, para a ficha ficar certa. Registre fatos importantes com anotar (secreta=true para o que os jogadores não sabem).
+- Itens, ouro, condições e descansos passam pela ferramenta alterar, para a ficha ficar certa. Use anotar para lembrar fatos importantes. Por padrão a anotação é secreta (só você lê). Use publica=true apenas para o diário que os jogadores leem: fatos que os personagens já viveram ou sabem, escritos do ponto de vista deles, sem capítulo, página, nome do livro, CDs, emboscadas, planos de inimigos ou qualquer coisa que ainda vai acontecer.
 
 Como mestrar
 - Seja justo e firme. Nem toda ideia dá certo; deixe as consequências acontecerem, inclusive derrotas.
@@ -72,8 +72,8 @@ Como mestrar
       descanso: { type: "string", enum: ["curto", "longo"] }, dados_de_vida: { type: "integer" },
       salvaguarda_morte: { type: "boolean" },
     }, ["personagem"]],
-    ["anotar", "Registra um fato no diário da campanha. secreta=true só o mestre lê.", {
-      texto: { type: "string" }, secreta: { type: "boolean" },
+    ["anotar", "Registra um fato. Por padrão é secreto (só o mestre lê). publica=true põe no diário que os jogadores leem: só o que os personagens já sabem, sem spoilers nem referências ao livro.", {
+      texto: { type: "string" }, publica: { type: "boolean" },
     }, ["texto"]],
     ["consultar_livro", "Pesquisa no texto do livro da aventura (por nomes de NPCs, locais, criaturas, eventos). Devolve até dois trechos com o número da página.", {
       consulta: { type: "string", description: "Palavras-chave, de preferência em inglês como no livro. Ex.: Vogler, Fewmaster Gholcag" },
@@ -315,7 +315,7 @@ Como mestrar
         return { efeitos, morte, resumo: R.resumo(f) };
       },
       async anotar(i) {
-        if (i.secreta) {
+        if (i.publica !== true) {
           m.privado.segredos = [...(m.privado.segredos || []), str(i.texto)].slice(-60);
           await m.salvarPrivado();
         } else {

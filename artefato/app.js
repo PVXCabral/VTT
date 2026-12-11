@@ -264,7 +264,27 @@
     p.replaceChildren(el2("h3", null, "Diário da campanha"));
     if (estado.cenario) p.append(el("details", { open: estado.fase !== "jogo" }, el2("summary", null, "Cenário"), el("p", { style: "white-space:pre-wrap" }, estado.cenario)));
     const d = estado.diario || [];
-    p.append(d.length ? el2("ul", null, ...d.map((t) => el2("li", null, t))) : el2("p", "dica", "O mestre anota aqui os fatos importantes."));
+    p.append(d.length ? el2("ul", null, ...d.map((t, i) => el2("li", null, t,
+      souDono ? el("button", { type: "button", class: "secundario mini", title: "Tirar do diário dos jogadores (vira anotação secreta)", onclick: () => apagarDoDiario(i) }, "×") : null)))
+      : el2("p", "dica", "O mestre anota aqui os fatos importantes."));
+    if (souDono && privado.segredos?.length) {
+      p.append(el("details", {}, el2("summary", null, `Anotações secretas do mestre (${privado.segredos.length}) — só você vê`),
+        el2("ul", null, ...privado.segredos.map((t) => el2("li", null, t)))));
+    }
+  }
+
+  // Tira uma anotação do diário público e do feed. Vira anotação secreta, para o mestre não esquecer.
+  async function apagarDoDiario(i) {
+    if (!souDono) return;
+    const texto = (estado.diario || [])[i];
+    if (texto === undefined) return;
+    estado.diario = estado.diario.filter((_, j) => j !== i);
+    privado.segredos = [...(privado.segredos || []), texto].slice(-60);
+    await mesa.salvarPrivado();
+    await gravar("mesa/estado", { ...estado });
+    const todos = await db.collection("log").orderBy("t", "desc").limit(1000).get().catch(() => null);
+    for (const d of todos?.docs || []) if (d.data().tipo === "diario" && d.data().texto === texto) await db.doc(`log/${d.id}`).delete().catch(() => {});
+    desenhar();
   }
 
   function desenharMestre() {
@@ -646,6 +666,12 @@
     });
     db.collection("log").orderBy("t", "desc").limit(300).onSnapshot((s) => {
       const docs = [...s.docs].reverse();
+      // Some do feed o que foi apagado (dentro da janela que a consulta cobre).
+      const ids = new Set(docs.map((d) => d.id));
+      const desde = docs.length ? docs[0].data().t || 0 : 0;
+      for (const no of $("#feed").querySelectorAll(".ev[data-id]")) {
+        if (!ids.has(no.dataset.id) && +no.dataset.t >= desde) { no.remove(); renderizados.delete(no.dataset.id); }
+      }
       resolverNomes(docs.map((d) => d.data().por).filter(Boolean));
       adicionarEventos(docs);
     });
