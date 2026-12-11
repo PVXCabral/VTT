@@ -1,16 +1,20 @@
-"""Prepara uma aventura publicada (PDF) para o mestre IA do AnyWorld.
+"""Prepara uma aventura publicada (PDF) para o mestre IA da mesa.
 
-O AnyWorld aceita, por partida, um cenário público (até 20.000 caracteres, visto
-pelos jogadores) e uma orientação privada do mestre (até 5.000 caracteres). Um
-livro de aventura inteiro não cabe nisso e custaria caro reenviar a cada rodada.
-Este script divide o livro por capítulo e, para cada capítulo, pede ao Claude
-um resumo em português nos dois formatos, para o anfitrião colar no lobby.
+Um livro de aventura inteiro (~130 mil tokens) custaria caro reenviar a cada
+rodada. Este script faz duas coisas, uma vez:
+
+1. Extrai o texto página por página para ``adventures/<nome>/paginas/``. O mestre
+   IA pesquisa nessas páginas (ferramenta consultar_livro) quando precisa de um
+   bloco de estatística, um NPC ou um local. Não custa nada.
+2. Para cada capítulo, pede ao Claude um resumo em português: o cenário público
+   (os jogadores leem) e a orientação privada do mestre. O anfitrião escolhe o
+   capítulo ao criar a mesa.
 
 Tudo fica em ``adventures/`` (ignorado pelo Git). Não publique esse material:
 o livro é protegido por direitos autorais.
 
 Uso:
-    # Só extrai o texto por capítulo, sem chamar a API (grátis):
+    # Só extrai o texto (páginas e capítulos), sem chamar a API (grátis):
     python tools/prepare_adventure.py livro.pdf --somente-texto
 
     # Gera os resumos de todos os capítulos (custa alguns dólares de API):
@@ -31,8 +35,8 @@ import sys
 from dataclasses import dataclass
 from pathlib import Path
 
-SCENARIO_LIMIT = 20_000  # core/schemas.py ScenarioInput.scenario
-GUIDANCE_LIMIT = 5_000  # core/schemas.py ScenarioInput.guidance
+SCENARIO_LIMIT = 6_000
+GUIDANCE_LIMIT = 8_000
 DEFAULT_MODEL = "claude-opus-5-5"
 FALLBACK_BETA = "server-side-fallback-2026-07-01"
 
@@ -91,12 +95,13 @@ def slug(text: str) -> str:
 
 
 SYSTEM_PROMPT = """\
-Você prepara material para um mestre de RPG controlado por IA. Ele joga em uma \
-plataforma que recebe, a cada partida, dois textos: um CENÁRIO PÚBLICO que os \
+Você prepara material para um mestre de D&D controlado por IA. Ele joga em uma \
+plataforma que recebe, a cada capítulo, dois textos: um CENÁRIO PÚBLICO que os \
 jogadores leem e uma ORIENTAÇÃO PRIVADA que só o mestre lê.
 
-A plataforma é narrativa: não há fichas, mapas nem blocos de estatística. Os \
-jogadores descrevem ações em texto livre e o mestre narra os resultados.
+A plataforma tem fichas e regras de D&D 5.5: o mestre pede testes, cria \
+inimigos e resolve combates com ferramentas, e pode pesquisar o texto do livro \
+original (por nome de criatura, NPC ou local) quando precisar de detalhes.
 
 Você recebe o texto de um capítulo de uma aventura publicada de D&D (em inglês) e \
 escreve, em português do Brasil:
@@ -108,8 +113,10 @@ acontece depois. Segunda pessoa do plural ("vocês"). Até {scenario} caracteres
 prefira algo entre 1.500 e 3.000.
 - orientacao_privada: o roteiro do mestre para o capítulo: objetivo do capítulo, \
 cenas principais em ordem, NPCs importantes (nome, motivação, como agem), \
-segredos e quando revelá-los, ameaças e encontros (em termos narrativos, com o \
-nível de perigo), pistas, e como o capítulo termina e leva ao próximo. Frases \
+segredos e quando revelá-los, encontros (quais criaturas e quantas, com o \
+nome exato da criatura no livro, para o mestre pesquisar as estatísticas), \
+testes importantes com a CD, pistas, recompensas, e como o capítulo termina e \
+leva ao próximo. Frases \
 curtas, estilo lista. No máximo {guidance} caracteres, contando tudo: este \
 limite é rígido.
 - resumo_para_continuidade: 3 a 5 frases do que acontece no capítulo, para dar \
@@ -183,11 +190,10 @@ def write_chapter(out_dir: Path, chapter: Chapter, data: dict) -> Path:
         f"# Capítulo {chapter.number}: {chapter.title}\n\n"
         f"Páginas {chapter.first_page + 1}–{chapter.last_page + 1} do PDF.\n\n"
         "## Cenário público\n\n"
-        "Cole no campo do cenário, no lobby. Os jogadores veem este texto.\n\n"
+        "Os jogadores veem este texto.\n\n"
         f"```text\n{scenario}\n```\n\n"
         "## Orientação privada do mestre\n\n"
-        'Cole no campo de orientação privada ("Additional freeform DM guidance"). '
-        f"Só a IA vê. {len(guidance)} de {GUIDANCE_LIMIT} caracteres.\n\n"
+        f"Só o mestre IA vê. {len(guidance)} de {GUIDANCE_LIMIT} caracteres.\n\n"
         f"```text\n{guidance}\n```\n\n"
         "## Resumo para continuidade\n\n"
         f"{data['resumo_para_continuidade'].strip()}\n",
@@ -207,9 +213,14 @@ def main(argv: list[str] | None = None) -> int:
     )
     args = parser.parse_args(argv)
 
-    chapters = split_chapters(read_pages(args.pdf))
+    pages = read_pages(args.pdf)
+    chapters = split_chapters(pages)
     out_dir = args.saida / slug(args.pdf.stem)
     (out_dir / "texto").mkdir(parents=True, exist_ok=True)
+    (out_dir / "paginas").mkdir(parents=True, exist_ok=True)
+    for number, text in enumerate(pages, start=1):
+        (out_dir / "paginas" / f"{number:03d}.txt").write_text(text, encoding="utf-8")
+    print(f"{len(pages)} páginas extraídas em {out_dir / 'paginas'}")
     for chapter in chapters:
         name = f"{chapter.number:02d}-{slug(chapter.title)}.txt"
         (out_dir / "texto" / name).write_text(chapter.text, encoding="utf-8")

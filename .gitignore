@@ -1,32 +1,12 @@
-venv/
 .venv/
-config.yaml
-dist/
-.public_games/
-.test-env/
-.test-cache/
+venv/
 __pycache__/
 *.py[cod]
 .pytest_cache/
-.coverage
-.logged_games/
-!.logged_games/Played_game_logs_appear_here
-.pi/
-certs/cert.pem
-certs/key.pem
-certs/*.tmp
-pytest-output.txt
-.debug/
-benchmarks/*
-!benchmarks/benchmark_chance_events.py
+*.egg-info/
 .env
-docker.env
-docker/game.env
-docker/game.yaml
-docker/compose.local.yaml
-
-data/
-
+# Estado das mesas (campanhas, conversas com a IA).
+dados/
 # Livros e resumos de aventura: material protegido por direitos autorais, nunca versionar.
 adventures/
 *.pdf

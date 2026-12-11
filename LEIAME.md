@@ -1,37 +1,41 @@
-# VTT: mesa de RPG com mestre IA (Claude)
+# Mesa de D&D 5.5 com mestre IA
 
-Uma mesa de RPG multiplayer no navegador: você e seus amigos escrevem o que os
-personagens fazem, e uma IA mestra a aventura.
+Uma mesa virtual no navegador para jogar D&D com os amigos, com fichas de
+personagem e um mestre controlado por IA (Claude).
 
-O projeto é uma cópia do [AnyWorld](https://github.com/iamarxs/AnyWorld)
-(licença MIT, commit `821bdc0`), com duas adições:
+- **Fichas de D&D 5.5 (regras de 2024).** Cada jogador preenche a própria ficha:
+  atributos, perícias, salvaguardas, CA, PV, ataques, conjuração, recursos,
+  inventário. A mesa calcula modificadores, proficiência, bônus de ataque, CD
+  de magia e percepção passiva.
+- **O servidor rola os dados.** A IA nunca inventa um número: ela pede um teste,
+  um ataque ou um dano, e o servidor rola com os valores da ficha, aplica o
+  resultado (PV, condições, espaços de magia, moedas) e mostra a rolagem a todos.
+  Quando o teste é do seu personagem, aparece um botão para você rolar.
+- **Rodadas.** Cada um escreve a ação do personagem. Quando todos os presentes
+  enviam, o mestre resolve tudo junto e narra (em combate, na ordem de iniciativa).
+- **Segredos ficam com o mestre.** A orientação privada do anfitrião, as CDs e os
+  PV dos inimigos não aparecem para os jogadores. Os inimigos aparecem como
+  "ileso", "ferido", "gravemente ferido" ou "derrotado".
+- **Aventuras publicadas.** O mestre pode pesquisar no texto do livro da
+  aventura (blocos de estatística, NPCs, locais), sem carregar o livro inteiro
+  em cada rodada.
 
-- **Claude como mestre.** O AnyWorld original usava a API da OpenAI ou um modelo
-  local (llama.cpp). Agora também usa a API do Claude (`provider: "anthropic"`).
-- **Aventuras publicadas.** O script `tools/prepare_adventure.py` transforma um
-  livro de aventura em PDF em resumos por capítulo, no formato que o lobby aceita.
+## O que o sistema faz e o que fica com a IA
 
-O resto (lobby, rodadas, reconexão, histórico, túnel do Cloudflare, Docker) é o
-AnyWorld sem mudanças. O [README.md](README.md) original, em inglês, explica
-todas as funções; o [INSTALL.md](INSTALL.md) detalha a instalação.
+O servidor aplica as regras de **testes, ataques, críticos, dano, PV
+temporários, inconsciência, salvaguardas contra a morte, dano massivo,
+exaustão, espaços de magia, recursos, descansos curto e longo, iniciativa e
+inventário**.
 
-## Como funciona uma partida
+O sistema **não** conhece as classes, as magias nem os talentos. Eles ficam
+escritos na ficha ("Características", "Magias") e a IA os lê e interpreta. Por
+exemplo, ela gasta o espaço de magia pelo sistema, mas decide o efeito de
+*Bola de Fogo* lendo a ficha e o que sabe das regras. Também não há mapa:
+posição e distância são narrativas. A IA pode errar uma regra de classe como
+um mestre humano erraria; o anfitrião pode corrigir PV e recursos editando a
+ficha de qualquer jogador.
 
-1. O anfitrião abre o jogo, informa a senha de anfitrião e escreve o **cenário**
-   (os jogadores veem) e a **orientação privada** do mestre (só a IA vê).
-2. Os amigos entram pelo link com a senha de jogador.
-3. A cada rodada, todos escrevem a ação do seu personagem. Quando o último
-   envia, a IA narra o resultado de todas as ações juntas.
-4. Há um chat do grupo que a IA não lê.
-
-**Uma limitação importante:** o AnyWorld é narrativo. Não há fichas, pontos de
-vida, mapa nem rolagens de D&D visíveis. A IA decide os resultados com base na
-história e, de vez em quando, numa rolagem secreta de chance. Uma aventura de
-5e cheia de combates táticos vira uma versão narrativa dela. O motor de regras
-de 5e discutido antes (dados, fichas e combate no servidor) ainda não existe
-neste projeto.
-
-## Instalação (Claude)
+## Instalação
 
 Requer Python 3.11 ou mais recente.
 
@@ -47,94 +51,112 @@ source .venv/bin/activate
 pip install -e '.[aventura]'
 ```
 
-```bash
-cp config.claude.example.yaml config.yaml
-```
-
-No `config.yaml`, defina `host_password` e `player_password` (precisam ser
-diferentes). Depois, configure o acesso à API do Claude. A forma mais simples é
-entrar com sua conta do Claude Console pelo navegador:
+Acesso à API do Claude: entre com sua conta do Claude Console pelo navegador,
 
 ```bash
 ant auth login
 ```
 
-Ou coloque uma chave de API num arquivo `.env` na raiz do projeto, com a linha
-`ANTHROPIC_API_KEY=...`. O `.env` já está no `.gitignore`.
+ou crie um arquivo `.env` na raiz com `ANTHROPIC_API_KEY=...` (o `.env` não vai
+para o Git). Sem credenciais, a mesa abre com um **mestre simulado**, sem IA,
+que serve para testar fichas e rolagens sem gastar nada.
 
-Para iniciar:
+Defina a chave do anfitrião (sem ela, uma nova é gerada e mostrada a cada
+início). No `.env`, acrescente `MESA_CHAVE_ANFITRIAO=uma-senha-sua`. Depois:
 
 ```bash
-python app.py
+mesa
 ```
 
-O jogo abre em `https://localhost:4141`. Para seus amigos entrarem de fora da
-sua rede, use o túnel do Cloudflare descrito no [DOCKER.md](DOCKER.md), ou uma
-VPN como o Tailscale.
+Abra `http://127.0.0.1:8080`, crie a mesa com a chave do anfitrião e mande o
+convite (botão "Copiar convite") para os amigos.
 
-## Custo e modelo
+### Para seus amigos entrarem pela internet
 
-Cada rodada faz algumas chamadas à API: planejar rolagens, narrar e revisar se
-nada secreto vazou. O padrão é o Claude Opus 5.5 (US$ 4 por milhão de tokens de
-entrada, US$ 20 de saída). Três coisas reduzem o custo:
+O servidor escuta só no seu computador (`127.0.0.1`). Duas opções simples:
 
-- **Cache de prompt.** O cenário e as rodadas anteriores se repetem em cada
-  chamada e são cobrados a US$ 0,20 por milhão quando vêm do cache. Já está ligado.
-- **`context_window_size`.** No `config.yaml`, vem em 32.768 tokens. O AnyWorld
-  resume as rodadas antigas para caber nesse tamanho. Menor fica mais barato, mas
-  a IA lembra menos detalhes exatos.
-- **Modelo.** `claude-sonnet-5-5` custa metade. `claude-haiku-5-5` custa cerca de
-  40 vezes menos, com narração mais simples. Basta trocar `model_name`.
+- **Cloudflare Tunnel**, sem conta: com o `cloudflared` instalado, rode
+  `cloudflared tunnel --url http://127.0.0.1:8080` e envie o endereço
+  `https://...trycloudflare.com` que ele mostrar.
+- **Tailscale**: todos entram na mesma rede privada. Rode com `MESA_HOST=0.0.0.0`
+  e use o endereço Tailscale do seu computador.
 
-Não medi o custo de uma sessão real. Jogue uma sessão curta e confira o valor
-no painel de uso do Claude Console antes de marcar uma campanha longa.
+Quem tem o código da mesa entra como jogador, mas só quem tem a chave do
+anfitrião cria mesas (e gasta com a API).
+
+## Configuração (`.env` ou variáveis de ambiente)
+
+| Variável | Padrão | O que faz |
+|---|---|---|
+| `MESA_CHAVE_ANFITRIAO` | gerada a cada início | Senha para criar mesas |
+| `MESA_MODELO` | `claude-opus-5-5` | Modelo do mestre |
+| `MESA_ESFORCO` | `medium` | Quanto o modelo pensa: `low`, `medium`, `high`, `xhigh`, `max` |
+| `MESA_COMPACTAR_EM` | `60000` | Tamanho da conversa (tokens) em que a API resume o começo |
+| `MESA_MESTRE` | `claude` se houver credenciais | `simulado` força o mestre sem IA |
+| `MESA_HOST` / `MESA_PORTA` | `127.0.0.1` / `8080` | Endereço do servidor |
+| `MESA_SEGUNDOS_ROLAR` | `60` | Tempo para o jogador clicar em "Rolar" antes do servidor rolar por ele |
+| `MESA_DADOS` | `dados` | Onde as mesas são salvas |
+| `MESA_AVENTURAS` | `adventures` | Onde ficam as aventuras preparadas |
+
+## Custo
+
+Cada rodada é uma conversa com o Claude: uma chamada para narrar e mais uma
+para cada leva de ferramentas (testes, ataques). O painel do anfitrião mostra
+os tokens e um custo estimado em dólares. Três coisas pesam:
+
+- **Modelo.** Opus 5.5: US$ 4 por milhão de tokens de entrada e US$ 20 de saída.
+  Sonnet 5.5 custa metade. Haiku 5.5 custa cerca de 40 vezes menos, mas narra e
+  aplica regras com menos cuidado.
+- **Cache de prompt** (ligado): o que já foi enviado em rodadas anteriores sai a
+  US$ 0,20 por milhão no Opus, em vez de US$ 4. O cache dura 5 minutos;
+  rodadas mais espaçadas que isso pagam a conversa inteira de novo.
+- **`MESA_COMPACTAR_EM`**: quanto menor, mais cedo a API resume o começo da
+  conversa e mais barata fica cada rodada, com menos detalhes exatos lembrados.
+  O mínimo é 50.000.
+
+Não medi o custo de uma sessão real. Jogue uma sessão curta e confira o painel
+antes de marcar uma campanha longa.
 
 ## Preparar uma aventura publicada
-
-Um livro de aventura tem cerca de 130 mil tokens. Não cabe nos campos do lobby
-(20 mil caracteres de cenário, 5 mil de orientação privada) e custaria caro
-reenviar a cada rodada. O script resume o livro **uma vez**, capítulo por capítulo:
-
-```bash
-python tools/prepare_adventure.py "caminho/do/livro.pdf"
-```
-
-Para cada capítulo, ele grava em `adventures/<nome-do-livro>/` um arquivo `.md`
-com:
-
-- o **cenário público** do início do capítulo, sem spoilers, para colar no campo
-  de cenário;
-- a **orientação privada**: cenas, NPCs, segredos e como o capítulo termina,
-  dentro do limite de 5 mil caracteres, para colar no campo de orientação do mestre;
-- um resumo, usado como contexto para preparar os capítulos seguintes.
-
-Para só extrair o texto, sem gastar com a API:
 
 ```bash
 python tools/prepare_adventure.py "caminho/do/livro.pdf" --somente-texto
 ```
 
-Para refazer só alguns capítulos, use `--capitulos 3 4`.
+Extrai o texto página por página para `adventures/<nome>/paginas/`. Só isso já
+permite ao mestre pesquisar no livro (ferramenta `consultar_livro`). Não custa nada.
 
-Revise os resumos antes de jogar: são gerados por IA e podem errar ou omitir
-detalhes. Ao terminar um capítulo, encerre a partida e comece uma nova com o
-capítulo seguinte. O resumo do capítulo anterior pode ir no fim do cenário,
-para a IA saber o que já aconteceu.
+```bash
+python tools/prepare_adventure.py "caminho/do/livro.pdf" --capitulos 2
+```
 
-**Direitos autorais.** Livros comerciais de D&D são protegidos. O PDF e tudo em
-`adventures/` estão no `.gitignore`. Este repositório é público, então não
-versione esse material. O texto do livro é enviado à API do Claude para gerar os
-resumos.
+Pede ao Claude, para cada capítulo indicado, um cenário público (sem spoilers)
+e a orientação privada do mestre, em português. Sem `--capitulos`, faz todos.
+Ao criar a mesa, use "Usar uma aventura preparada" e escolha o capítulo. Ao
+mudar de capítulo, cole a orientação do próximo no painel do anfitrião.
 
-## O que mudou em relação ao AnyWorld
+Revise os resumos antes de jogar: são gerados por IA.
 
-- `logic/llm/anthropic_provider.py`: adaptador para a API do Claude. Converte o
-  formato de mensagens, pede a resposta em JSON com `output_config.format`, ativa
-  o cache de prompt e o fallback automático caso o modelo recuse uma resposta.
-- `logic/llm/provider.py`, `logic/llm_manager.py`, `logic/llm/compaction.py`:
-  escolhem o adaptador quando `provider` é `anthropic` e tratam os erros do SDK
-  do Claude como os da OpenAI.
-- `core/config.py`, `logic/llm/response_schemas.py`, `logic/llm/prompts.py`:
-  aceitam o novo provedor. Com o Claude, a narração segue o idioma do cenário.
-- `config.claude.example.yaml`, `tools/prepare_adventure.py`, testes em
-  `tests/test_anthropic_provider.py` e `tests/test_prepare_adventure.py`.
+**Direitos autorais.** Livros comerciais de D&D são protegidos. O PDF, a pasta
+`adventures/` e as mesas salvas (`dados/`) estão no `.gitignore`. Este
+repositório é público: não versione esse material. O texto do livro é enviado
+à API do Claude para gerar os resumos e nas consultas do mestre.
+
+## Estrutura
+
+- `mesa/ficha.py`: ficha de personagem e de criatura, valores derivados.
+- `mesa/regras.py` e `mesa/dados.py`: regras e rolagens.
+- `mesa/ferramentas.py`: as 16 ferramentas do mestre, com validação.
+- `mesa/mestre.py`: conversa com o Claude (streaming, cache, compactação, fallback em recusas).
+- `mesa/mestre_simulado.py`: mestre sem IA para testes.
+- `mesa/sala.py`: estado da mesa e gravação em disco.
+- `mesa/servidor.py`: FastAPI e WebSocket.
+- `mesa/livro.py`: busca no texto da aventura.
+- `static/`: a interface (HTML, CSS e JavaScript puros).
+- `tools/prepare_adventure.py`: preparo de aventuras em PDF.
+
+Testes: `pip install -e '.[dev]'` e depois `pytest`.
+
+As primeiras versões deste repositório usavam o
+[AnyWorld](https://github.com/iamarxs/AnyWorld) (MIT) como base. Ele foi
+substituído por este motor; o histórico do Git guarda aquela versão.

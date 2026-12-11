@@ -1,0 +1,109 @@
+<!DOCTYPE html>
+<html lang="pt-BR">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Mesa de D&amp;D</title>
+  <link rel="stylesheet" href="/static/estilo.css">
+</head>
+<body>
+  <!-- Tela inicial -->
+  <main id="inicio" class="inicio">
+    <h1>Mesa de D&amp;D</h1>
+    <p class="sub">D&amp;D 5.5 com fichas e um mestre IA.</p>
+    <div class="cartoes-inicio">
+      <form id="form-entrar" class="cartao">
+        <h2>Entrar numa mesa</h2>
+        <label>Código da mesa <input name="codigo" required maxlength="12" autocomplete="off"></label>
+        <label>Seu nome <input name="nome" required maxlength="40"></label>
+        <button type="submit">Entrar</button>
+      </form>
+      <form id="form-criar" class="cartao">
+        <h2>Criar mesa</h2>
+        <label>Chave do anfitrião <input name="chave" type="password" required></label>
+        <label>Seu nome <input name="nome" required maxlength="40"></label>
+        <label>Título da aventura <input name="titulo" required maxlength="100"></label>
+        <div class="linha">
+          <button type="button" id="carregar-aventuras" class="secundario">Usar uma aventura preparada</button>
+        </div>
+        <div id="escolha-aventura" hidden>
+          <label>Aventura <select name="aventura"><option value="">(nenhuma)</option></select></label>
+          <label>Capítulo <select name="capitulo"><option value="">(escolha)</option></select></label>
+        </div>
+        <label>Cenário (os jogadores leem)
+          <textarea name="cenario" rows="5" maxlength="12000"></textarea></label>
+        <label>Orientação privada (só o mestre IA lê)
+          <textarea name="orientacao" rows="5" maxlength="20000"></textarea></label>
+        <button type="submit">Criar mesa</button>
+      </form>
+    </div>
+    <p id="erro-inicio" class="erro" role="alert"></p>
+  </main>
+
+  <!-- Mesa -->
+  <div id="mesa" class="mesa" hidden>
+    <header class="topo">
+      <div>
+        <h1 id="titulo"></h1>
+        <span id="status" class="status"></span>
+      </div>
+      <div class="acoes-topo">
+        <span id="codigo" class="codigo"></span>
+        <button id="convite" class="secundario">Copiar convite</button>
+      </div>
+    </header>
+
+    <section class="principal">
+      <div id="feed" class="feed" aria-live="polite"></div>
+      <div class="compositor">
+        <div class="abas-compositor">
+          <button data-modo="acao" class="ativo">Ação do personagem</button>
+          <button data-modo="chat">Chat do grupo</button>
+        </div>
+        <textarea id="texto" rows="3" placeholder="O que seu personagem faz?"></textarea>
+        <div class="linha">
+          <span id="dica" class="dica">Enter envia · Shift+Enter quebra linha · no chat, /r 1d20+3 rola dados</span>
+          <button id="enviar">Enviar</button>
+        </div>
+      </div>
+    </section>
+
+    <aside class="lateral">
+      <nav class="abas">
+        <button data-aba="grupo" class="ativo">Grupo</button>
+        <button data-aba="ficha">Ficha</button>
+        <button data-aba="combate">Combate</button>
+        <button data-aba="diario">Diário</button>
+        <button data-aba="anfitriao" id="aba-anfitriao" hidden>Anfitrião</button>
+      </nav>
+      <div id="painel-grupo" class="painel"></div>
+      <div id="painel-ficha" class="painel" hidden></div>
+      <div id="painel-combate" class="painel" hidden></div>
+      <div id="painel-diario" class="painel" hidden></div>
+      <div id="painel-anfitriao" class="painel" hidden>
+        <p>Rodadas são resolvidas quando todos os presentes enviam a ação.</p>
+        <button id="btn-comecar">Começar aventura</button>
+        <button id="btn-resolver" class="secundario">Resolver rodada agora</button>
+        <button id="btn-repetir" class="secundario">Repetir rodada que falhou</button>
+        <label>Orientação privada do mestre
+          <textarea id="orientacao" rows="10"></textarea></label>
+        <button id="btn-orientacao" class="secundario">Atualizar orientação</button>
+        <p class="dica">A nova orientação vai junto com a próxima rodada.</p>
+        <h3>Uso da API</h3>
+        <div id="uso" class="dica"></div>
+      </div>
+    </aside>
+  </div>
+
+  <dialog id="dialogo-rolagem">
+    <p class="dica">O mestre pede</p>
+    <h2 id="rolagem-descricao"></h2>
+    <button id="rolagem-botao" class="grande">🎲 Rolar</button>
+    <p class="dica">Se você não rolar em <span id="rolagem-tempo"></span> s, o servidor rola por você.</p>
+  </dialog>
+  <div id="aviso" class="aviso" role="status"></div>
+
+  <script src="/static/ficha.js"></script>
+  <script src="/static/mesa.js"></script>
+</body>
+</html>
