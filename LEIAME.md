@@ -35,7 +35,18 @@ posição e distância são narrativas. A IA pode errar uma regra de classe como
 um mestre humano erraria; o anfitrião pode corrigir PV e recursos editando a
 ficha de qualquer jogador.
 
-## Instalação
+## Jeito mais fácil de abrir
+
+1. Instale o [Python](https://www.python.org/downloads/) 3.11 ou mais novo. No
+   Windows, marque "Add python.exe to PATH" na instalação.
+2. Baixe este projeto: no GitHub, botão "Code" → "Download ZIP", e descompacte.
+3. Dê dois cliques em **`iniciar.bat`** (Windows) ou **`iniciar.command`** (Mac).
+   Na primeira vez, ele instala o que falta e pede sua chave da API do Claude
+   (aperte só Enter para testar com o mestre simulado).
+4. O navegador abre a mesa. A janela preta mostra a **chave do anfitrião**, que
+   você usa para criar a mesa. Não feche essa janela enquanto jogam.
+
+## Instalação manual
 
 Requer Python 3.11 ou mais recente.
 

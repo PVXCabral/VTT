@@ -407,11 +407,13 @@ def main() -> None:
         print(
             "  Sem credenciais do Claude: usando o mestre simulado. Rode `ant auth login` ou defina ANTHROPIC_API_KEY."
         )
+    print()
+    print(f"  Chave do anfitrião: {config.chave_anfitriao}")
     if config.chave_gerada:
-        print(
-            f"Chave do anfitrião (gerada agora; defina MESA_CHAVE_ANFITRIAO para fixar): {config.chave_anfitriao}"
-        )
-    print(f"Abra http://{config.host}:{config.porta}")
+        print(f"  (guardada em {config.pasta_dados / 'chave_anfitriao.txt'})")
+    print(f"  Abra no navegador: http://{config.host}:{config.porta}")
+    print("  Para fechar a mesa, feche esta janela (ou aperte Ctrl+C).")
+    print()
     uvicorn.run(criar_app(config), host=config.host, port=config.porta, log_level="warning")
 
 

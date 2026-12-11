@@ -52,6 +52,14 @@ class Config:
         if os.environ.get("MESA_CHAVE_ANFITRIAO"):
             config.chave_anfitriao = os.environ["MESA_CHAVE_ANFITRIAO"]
             config.chave_gerada = False
+        else:
+            # Sem chave definida: gera uma vez e guarda, para não mudar a cada início.
+            arquivo = config.pasta_dados / "chave_anfitriao.txt"
+            if arquivo.exists() and arquivo.read_text(encoding="utf-8").strip():
+                config.chave_anfitriao = arquivo.read_text(encoding="utf-8").strip()
+            else:
+                arquivo.parent.mkdir(parents=True, exist_ok=True)
+                arquivo.write_text(config.chave_anfitriao, encoding="utf-8")
         escolhido = os.environ.get("MESA_MESTRE")
         if escolhido:
             if escolhido not in ("claude", "simulado"):
