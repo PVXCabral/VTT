@@ -110,6 +110,10 @@ const EditorFicha = (() => {
       return grade;
     }
 
+    function limparSubclasse() {
+      Object.assign(c, { manobras: [], sub_escolhas: {}, magias_extra: [], pericias_sub: [], ferramenta_sub: "", estilo_de_luta_2: "" });
+    }
+
     const contador = (atual, max) => el("span", { class: atual > max ? "nok" : atual === max ? "ok" : "dica" }, ` ${atual}/${max}`);
     const perNome = (p) => R.PER[p]?.[1] || p;
 
@@ -119,7 +123,7 @@ const EditorFicha = (() => {
       const cls = C.achar(dados.classes, c.classe);
       const esp = C.achar(dados.especies, c.especie);
       const ant = C.antecedenteDe(c, dados);
-      const ct = C.contagens(cls, n, dados);
+      const ct = C.contagens(cls, n, dados, c);
       const bloco = (titulo, ...filhos) => escolhas.append(el("div", { class: "bloco" }, el("h4", {}, titulo), ...filhos));
 
       // Origem
@@ -131,11 +135,15 @@ const EditorFicha = (() => {
           [C.PERSONALIZADO, "Personalizado (Custom Background)"]],
           c.antecedente, (v) => { c.antecedente = v; c.bonus = { tipo: "2+1", mais2: "", mais1: "", tres: [] }; mudou(); }),
         selecao("c-classe", "Classe", dados.classes.map((x) => [x.nome, `${x.nome_pt} (${x.nome})`]),
-          c.classe, (v) => { c.classe = v; c.subclasse = ""; c.pericias_classe = []; c.especialidades = []; c.magias = []; c.maestrias = []; c.invocacoes = []; c.metamagias = []; c.estilo_de_luta = ""; mudou(); }),
+          c.classe, (v) => { c.classe = v; c.subclasse = ""; c.pericias_classe = []; c.especialidades = []; c.magias = []; c.maestrias = []; c.invocacoes = []; c.metamagias = []; c.estilo_de_luta = ""; limparSubclasse(); mudou(); }),
       ];
       if (cls) {
         const sub = selecao("c-subclasse", `${cls.titulo_subclasse}${n < 3 ? " (a partir do nível 3)" : ""}`,
-          cls.subclasses.map((s) => [s.nome, `${s.nome}${s.fonte === "DSotDQ" ? " · Dragonlance" : ""}`]), c.subclasse, (v) => { c.subclasse = v; mudou(); });
+          cls.subclasses.map((s) => [s.nome, `${s.nome}${s.fonte === "DSotDQ" ? " · Dragonlance" : ""}`]), c.subclasse, (v) => {
+            c.subclasse = v; limparSubclasse();
+            if (!cls.conjuracao) c.magias = []; // as magias do Cavaleiro Místico/Trapaceiro Arcano são da subclasse
+            mudou();
+          });
         if (n < 3) sub.querySelector("select").disabled = true;
         origem.push(sub);
       }
@@ -295,6 +303,58 @@ const EditorFicha = (() => {
         bloco(`Escolhas de ${cls.nome_pt}`, ...partes);
       }
 
+      // Escolhas da subclasse
+      if (ct.sub) {
+        const sub = ct.sub;
+        const partes = [];
+        for (const e of ct.escolhas_sub) {
+          partes.push(selecao(`c-sub-${e.id}`, `${e.rotulo} (nível ${e.nivel})`, e.opcoes.map((o) => [o, o]), c.sub_escolhas[e.id] || "",
+            (v) => { c.sub_escolhas = { ...c.sub_escolhas, [e.id]: v }; mudou(); }));
+        }
+        if (ct.pericias_sub) {
+          const q = ct.pericias_sub.quantidade;
+          const jaTem = new Set([...(ant?.pericias || []), ...c.pericias_especie, ...c.pericias_classe]);
+          const opcoes = (ct.pericias_sub.todas ? Object.keys(R.PER) : cls.pericias_escolha.de).filter((p) => !jaTem.has(p));
+          c.pericias_sub = (c.pericias_sub || []).filter((p) => opcoes.includes(p));
+          partes.push(el("p", {}, sub.nome === "College of Lore" ? "Bonus Proficiencies: escolha 3 perícias" : "Student of War: escolha 1 perícia", contador(c.pericias_sub.length, q)),
+            caixas("c-per-sub", opcoes.map((p) => [p, perNome(p)]), c.pericias_sub, q, (v) => { c.pericias_sub = v; mudou(); }, 3));
+        }
+        if (sub.nome === "Battle Master") {
+          const ferr = el("input", { id: "c-ferr-sub", value: c.ferramenta_sub || "", maxlength: 60, list: "lista-ferramentas-sub", placeholder: "Ex.: Smith's Tools", disabled: !editavel });
+          ferr.addEventListener("input", () => { c.ferramenta_sub = ferr.value; recalcular(); desenharFolha(); marcarEdicao(); });
+          partes.push(el("label", { for: "c-ferr-sub" }, "Student of War: ferramentas de artesão", ferr),
+            el("datalist", { id: "lista-ferramentas-sub" }, ...["Alchemist's Supplies", "Brewer's Supplies", "Calligrapher's Supplies", "Carpenter's Tools", "Cartographer's Tools",
+              "Cobbler's Tools", "Cook's Utensils", "Glassblower's Tools", "Jeweler's Tools", "Leatherworker's Tools", "Mason's Tools", "Painter's Supplies",
+              "Potter's Tools", "Smith's Tools", "Tinker's Tools", "Weaver's Tools", "Woodcarver's Tools"].map((t) => el("option", { value: t }))));
+        }
+        if (ct.manobras) {
+          c.manobras = (c.manobras || []).filter((m) => dados.manobras.some((x) => x.nome === m));
+          partes.push(el("p", {}, `Manobras: escolha ${ct.manobras}`, contador(c.manobras.length, ct.manobras),
+            el("span", { class: "dica" }, ` · Dado de superioridade d${n >= 18 ? 12 : n >= 10 ? 10 : 8}, ${n >= 15 ? 6 : n >= 7 ? 5 : 4} por descanso curto`)),
+          caixas("c-manobras", dados.manobras.map((m) => [m.nome, m.nome, m.texto.slice(0, 400)]), c.manobras, ct.manobras, (v) => { c.manobras = v; mudou(); }));
+        }
+        if (ct.estilos_extras) {
+          partes.push(selecao("c-estilo-2", "Additional Fighting Style (nível 7)",
+            dados.talentos.filter((t) => t.categoria === "Estilo de Luta" && t.nome !== c.estilo_de_luta).map((t) => [t.nome, t.nome]),
+            c.estilo_de_luta_2, (v) => { c.estilo_de_luta_2 = v; mudou(); }));
+        }
+        ct.magias_escolha.forEach((e, i) => {
+          const opcoes = C.opcoesDeMagiaExtra(e, dados, Math.max(ct.circulo, e.niveis.includes(0) ? 0 : 1));
+          const atuais = (c.magias_extra?.[i] || []).filter((x) => opcoes.some((s) => s.nome === x));
+          const rotulo = e.preparada
+            ? `Magical Discoveries (nível ${e.nivel}): ${e.quantidade} magia(s) de ${e.classes.join(", ")}, sempre preparadas`
+            : `${e.escola} grátis no grimório (nível ${e.nivel}): ${e.quantidade}`;
+          partes.push(el("details", { open: atuais.length < e.quantidade }, el("summary", {}, rotulo, contador(atuais.length, e.quantidade)),
+            caixas(`c-mextra-${i}`, opcoes.map((s) => [s.nome, `${s.nome} (${s.nivel ? s.nivel + "º" : "truque"})`, s.texto.slice(0, 400)]), atuais, e.quantidade,
+              (v) => { const lista = [...(c.magias_extra || [])]; lista[i] = v; c.magias_extra = lista; mudou(); })));
+        });
+        const sempre = C.magiasDaSubclasse(sub, n, c);
+        if (sempre.length) partes.push(el("p", { class: "dica" }, `Magias sempre preparadas: ${sempre.join(", ")}`));
+        if (sub.conjuracao) partes.push(el("p", { class: "dica" }, `${sub.nome} conjura magias da lista de ${sub.conjuracao.lista} usando ${C.ATR[sub.conjuracao.atributo]}. Escolha-as em Magias, abaixo.`));
+        if (!partes.length) partes.push(el("p", { class: "dica" }, "Esta subclasse não tem escolhas até este nível; as características estão na Folha."));
+        bloco(`Escolhas de ${sub.nome}`, ...partes);
+      }
+
       // Equipamento
       const armaduras = dados.armaduras.filter((a) => a.tipo !== "escudo");
       const prof = (cls?.armaduras || []).join(" ").toLowerCase();
@@ -323,8 +383,9 @@ const EditorFicha = (() => {
       bloco("Equipamento", ...equip);
 
       // Magias
-      if (cls?.conjuracao) {
-        const lista = dados.magias.filter((s) => cls.lista_de_magias.includes(s.nome) && s.nivel <= ct.circulo);
+      if (ct.conjurador) {
+        const sempre = C.magiasDaSubclasse(ct.sub, n, c);
+        const lista = dados.magias.filter((s) => ct.lista_magias.includes(s.nome) && s.nivel <= ct.circulo && !sempre.includes(s.nome));
         c.magias = c.magias.filter((nome) => lista.some((s) => s.nome === nome));
         const truques = c.magias.filter((x) => C.achar(dados.magias, x)?.nivel === 0);
         const preparadas = c.magias.filter((x) => C.achar(dados.magias, x)?.nivel > 0);
@@ -423,12 +484,17 @@ const EditorFicha = (() => {
       if (f.conjuracao?.atributo) {
         const cd = 8 + p + mod(f.atributos[f.conjuracao.atributo]);
         folha.append(el("h4", {}, "Magia"), el("p", {}, `CD ${cd} · ataque ${sinal(p + mod(f.atributos[f.conjuracao.atributo]))} · ${C.ATR[f.conjuracao.atributo]}`));
-        const nomes = (f.criacao?.magias || []).map((x) => C.achar(dados.magias, x)).filter(Boolean);
+        const nomes = (f.magias_lista || f.criacao?.magias || []).map((x) => C.achar(dados.magias, x)).filter(Boolean);
         folha.append(...nomes.map((s) => el("details", { class: "item-regra" },
           el("summary", {}, `${s.nome} `, el("span", { class: "dica" }, `${s.nivel ? s.nivel + "º círculo" : "truque"} · ${s.escola}`)),
           el("p", { class: "dica" }, `${s.tempo} · ${s.alcance} · ${s.componentes} · ${s.duracao}${s.concentracao ? " (concentração)" : ""}${s.ritual ? " · ritual" : ""}`),
           el("p", { class: "texto-regra" }, s.texto || "Texto completo no Livro do Jogador (2024)."))));
         if (!nomes.length && f.conjuracao.magias) folha.append(el("p", { style: "white-space:pre-wrap" }, f.conjuracao.magias));
+      } else if (f.magias_lista?.length) {
+        // Subclasses que dão magias sem ser conjuradoras (Psi Warrior, Warrior of Shadow, Wild Heart).
+        folha.append(el("h4", {}, "Magias da subclasse"), ...f.magias_lista.map((x) => C.achar(dados.magias, x)).filter(Boolean).map((s) => el("details", { class: "item-regra" },
+          el("summary", {}, `${s.nome} `, el("span", { class: "dica" }, `${s.nivel ? s.nivel + "º círculo" : "truque"} · ${s.escola}`)),
+          el("p", { class: "texto-regra" }, s.texto || "Texto completo no Livro do Jogador (2024)."))));
       }
       const lista = f.caracteristicas_lista || [];
       if (lista.length) {

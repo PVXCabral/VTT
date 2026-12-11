@@ -192,3 +192,4 @@ dialog::backdrop { background: rgb(0 0 0 / .6); }
 .item-regra { border-bottom: 1px solid var(--borda); }
 .texto-regra { white-space: pre-wrap; font-size: .92em; margin: .2em 0 .6em; }
 .ok { color: var(--sucesso); } .nok { color: var(--falha); }
+input[type=checkbox] { width: 18px; height: 18px; flex: none; accent-color: var(--ouro); }

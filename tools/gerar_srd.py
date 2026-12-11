@@ -137,6 +137,103 @@ def unir_repetidas(lista: list[dict]) -> list[dict]:
     return saida
 
 
+_NOMES_MAGIAS: dict[str, str] = {}
+
+
+def nome_magia(ref: str) -> str:
+    """'cure wounds|xphb' ou 'sacred flame#c' -> nome como no conjunto de magias."""
+    bruto = ref.split("|")[0].split("#")[0].strip()
+    return _NOMES_MAGIAS.get(bruto.lower(), bruto.title())
+
+
+def _por_nivel(mapa: dict) -> list[dict]:
+    """{'3': ['aid|xphb', ...], ...} -> [{'nivel': 3, 'magias': ['Aid', ...]}] (só magias fixas)."""
+    saida = []
+    for nivel, lista in (mapa or {}).items():
+        if isinstance(lista, dict):  # {'ritual': [...]} ou {'daily': {...}}
+            itens = []
+            for v in lista.values():
+                itens += v if isinstance(v, list) else [x for vv in v.values() for x in vv]
+            lista = itens
+        nomes = [nome_magia(x) for x in lista if isinstance(x, str)]
+        if nomes:
+            saida.append({"nivel": int(re.sub(r"\D", "", str(nivel)) or 1), "magias": nomes})
+    return sorted(saida, key=lambda x: x["nivel"])
+
+
+def magias_da_subclasse(sc: dict) -> dict:
+    """Magias sempre preparadas, grupos (tipo de terra, fases da lua) e escolhas extras."""
+    adicionais = sc.get("additionalSpells") or []
+    grupos, escolhas = [], []
+    for grupo in adicionais:
+        fixas = []
+        for chave in ("prepared", "known", "innate"):
+            fixas += _por_nivel(grupo.get(chave))
+            for nivel, lista in (grupo.get(chave) or {}).items():
+                if isinstance(lista, list):
+                    for x in lista:
+                        if isinstance(x, dict) and "choose" in x:
+                            filtro = dict(p.split("=") for p in x["choose"].split("|") if "=" in p)
+                            escolhas.append({
+                                "nivel": int(nivel),
+                                "niveis": [int(v) for v in filtro.get("level", "0").split(";")],
+                                "classes": filtro.get("class", "").split(";"),
+                                "escola": ESCOLAS.get(filtro.get("school", ""), ""),
+                                # "prepared": sempre preparada (Lore); "known" do Mago: vai para o grimório.
+                                "preparada": chave == "prepared",
+                            })
+        if fixas:
+            grupos.append({"nome": grupo.get("name", ""), "por_nivel": fixas})
+    saida = {}
+    if len(grupos) > 1:
+        # Círculo da Terra: escolhe um tipo de terra. Feitiçaria Lunar: ganha as três fases.
+        saida["magias_grupos"] = grupos
+        saida["magias_grupos_modo"] = "escolha" if all(g["nome"].endswith("Land") for g in grupos) else "todas"
+    elif grupos:
+        saida["magias_sempre"] = grupos[0]["por_nivel"]
+    if escolhas:
+        juntas = {}
+        for e in escolhas:
+            chave = (e["nivel"], tuple(e["niveis"]), tuple(e["classes"]), e["escola"], e["preparada"])
+            juntas[chave] = juntas.get(chave, 0) + 1
+        saida["magias_escolha"] = [{"nivel": k[0], "niveis": list(k[1]), "classes": list(k[2]), "escola": k[3],
+                                    "preparada": k[4], "quantidade": q} for k, q in sorted(juntas.items())]
+    return saida
+
+
+def conjuracao_da_subclasse(sc: dict) -> dict | None:
+    if not sc.get("casterProgression"):
+        return None
+    espacos = None
+    for grupo in sc.get("subclassTableGroups", []):
+        if "rowsSpellProgression" in grupo:
+            espacos = [(linha + [0] * 9)[:9] for linha in grupo["rowsSpellProgression"]]
+    lista = "Wizard"
+    for grupo in sc.get("additionalSpells") or []:
+        for itens in (grupo.get("expanded") or {}).values():
+            for x in itens:
+                m = re.search(r"class=(\w+)", x.get("all", "") if isinstance(x, dict) else "")
+                if m:
+                    lista = m.group(1)
+    return {"atributo": ATRIBUTOS[sc["spellcastingAbility"]], "truques": sc.get("cantripProgression"),
+            "preparadas": sc.get("preparedSpellsProgression"), "espacos": espacos, "lista": lista}
+
+
+def tabela_da_subclasse(sc: dict) -> list[dict]:
+    """Colunas extras (dados de energia psiônica etc.), menos as de magia."""
+    saida = []
+    for grupo in sc.get("subclassTableGroups", []):
+        if "rows" not in grupo or "rowsSpellProgression" in grupo:
+            continue
+        for i, rotulo in enumerate(grupo.get("colLabels", [])):
+            nome = texto(rotulo)
+            if "Prepared" in nome or "Cantrips" in nome:
+                continue
+            valores = [texto(l[i]).lower() if isinstance(l[i], str) else l[i] for l in grupo["rows"]]
+            saida.append({"rotulo": nome, "valores": valores})
+    return saida
+
+
 def classes(base: Path, magias_por_classe: dict) -> list[dict]:
     saida = []
     for arquivo in sorted(glob.glob(str(base / "class" / "class-*.json"))):
@@ -163,8 +260,29 @@ def classes(base: Path, magias_por_classe: dict) -> list[dict]:
                     if f.get("subclassShortName") == sc["shortName"] and f.get("classSource") == "XPHB"
                     and f.get("subclassSource") == sc["source"]
                 ]
-                subclasses.append({"nome": sc["name"], "fonte": sc["source"], "srd": bool(sc.get("srd52")),
-                                   "caracteristicas": unir_repetidas(sfeats)})
+                fonte_magias = sc
+                if "_copy" in sc:  # Feitiçaria Lunar (2024) copia a versão do DSotDQ
+                    original = next((x for x in dados.get("subclass", []) if x["name"] == sc["_copy"]["name"]
+                                     and x["source"] == sc["_copy"]["source"] and x is not sc and "_copy" not in x), {})
+                    fonte_magias = {**original, **{k: v for k, v in sc.items() if k != "_copy"}}
+                    if not sfeats:
+                        sfeats = [{"nivel": f["level"], "nome": f["name"], "texto": ""} for f in dados.get("subclassFeature", [])
+                                  if f.get("subclassShortName") == sc["shortName"] and f.get("subclassSource") == sc["source"]]
+                item = {"nome": sc["name"], "fonte": sc["source"], "srd": bool(sc.get("srd52")),
+                        "caracteristicas": unir_repetidas(sfeats), **magias_da_subclasse(fonte_magias)}
+                conj = conjuracao_da_subclasse(sc)
+                if conj:
+                    item["conjuracao"] = conj
+                tabela = tabela_da_subclasse(sc)
+                if tabela:
+                    item["tabela"] = tabela
+                for op in sc.get("optionalfeatureProgression", []):
+                    item.setdefault("opcoes", []).append({"nome": op["name"], "tipo": op["featureType"][0],
+                                                          "progressao": {int(k): v for k, v in op["progression"].items()}})
+                for fp in sc.get("featProgression", []):
+                    item.setdefault("talentos", []).append({"categoria": "Estilo de Luta" if "FS" in fp.get("category", []) else "Geral",
+                                                            "progressao": {int(k): v for k, v in fp["progression"].items()}})
+                subclasses.append(item)
             espacos, colunas, pacto = None, {}, None
             for grupo in cl.get("classTableGroups", []):
                 if "rowsSpellProgression" in grupo:
@@ -332,7 +450,7 @@ def itens(base: Path) -> tuple[list[dict], list[dict]]:
 def opcoes_de_classe(base: Path) -> dict:
     """Invocações do Bruxo e Metamagias do Feiticeiro (nomes; texto se SRD)."""
     dados = json.load(open(base / "optionalfeatures.json", encoding="utf-8"))
-    saida = {"invocacoes": [], "metamagias": []}
+    saida = {"invocacoes": [], "metamagias": [], "manobras": []}
     for o in dados["optionalfeature"]:
         if o.get("source") != "XPHB":
             continue
@@ -344,6 +462,8 @@ def opcoes_de_classe(base: Path) -> dict:
             saida["invocacoes"].append(item)
         elif "MM" in o["featureType"]:
             saida["metamagias"].append(item)
+        elif "MV:B" in o["featureType"]:
+            saida["manobras"].append(item)
     for k in saida:
         saida[k].sort(key=lambda x: (x["nivel_minimo"], x["nome"]))
     return saida
@@ -373,6 +493,7 @@ def main(origem: str, destino: str) -> None:
             "texto": texto_se_srd(f),
         }
     lista_magias, por_classe = magias(base)
+    _NOMES_MAGIAS.update({m["nome"].lower(): m["nome"] for m in lista_magias})
     armas, armaduras = itens(base)
     dados = {
         "licenca": (
@@ -397,7 +518,7 @@ def main(origem: str, destino: str) -> None:
           f"{sum(len(c['subclasses']) for c in dados['classes'])} subclasses, {len(dados['especies'])} espécies, "
           f"{len(dados['antecedentes'])} antecedentes, {len(dados['magias'])} magias, {len(armas)} armas, "
           f"{len(armaduras)} armaduras, {len(dados['talentos'])} talentos, {len(dados['invocacoes'])} invocações, "
-          f"{len(dados['metamagias'])} metamagias; {Path(destino).stat().st_size // 1024} KB")
+          f"{len(dados['metamagias'])} metamagias, {len(dados['manobras'])} manobras; {Path(destino).stat().st_size // 1024} KB")
 
 
 if __name__ == "__main__":

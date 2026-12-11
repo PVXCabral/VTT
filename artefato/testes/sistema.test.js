@@ -93,3 +93,59 @@ p = montar("Rogue", 1, { antecedente: C.PERSONALIZADO, bonus: { tipo: "2+1", mai
 assert.equal(p.atributos.for, 15); assert.equal(p.atributos.des, 15);
 assert.equal(p.antecedente, "Antecedente personalizado");
 console.log("antecedente personalizado: ok");
+// ---------- subclasses com escolhas ----------
+const sub = (classe, subclasse, nivel, extra = {}) => montar(classe, nivel, { subclasse, ...extra });
+const ctS = (classe, subclasse, n, c = {}) => C.contagens(D.classes.find((x) => x.nome === classe), n, D, { ...C.padrao(null), classe, subclasse, ...c });
+// Eldritch Knight: conjura da lista do Mago com INT
+let ek = ctS("Fighter", "Eldritch Knight", 3);
+assert(ek.conjurador && ek.truques === 2 && ek.preparadas === 3 && ek.circulo === 1 && ek.lista_magias.includes("Shield") && !ek.lista_magias.includes("Cure Wounds"));
+assert.equal(ctS("Fighter", "Eldritch Knight", 2).conjurador, false, "antes do nível 3 não conjura");
+assert.equal(ctS("Fighter", "Eldritch Knight", 7).circulo, 2);
+f = sub("Fighter", "Eldritch Knight", 3, { magias: ["Fire Bolt", "Shocking Grasp", "Shield", "Magic Missile", "Burning Hands"] });
+assert.equal(f.conjuracao.atributo, "int"); eq(f.conjuracao.espacos_max.slice(0, 2), [2, 0]);
+assert(f.conjuracao.magias.includes("Truques: Fire Bolt, Shocking Grasp") && f.conjuracao.magias.includes("1º círculo: Shield, Magic Missile, Burning Hands"));
+// Arcane Trickster: Mage Hand sempre
+f = sub("Rogue", "Arcane Trickster", 3, { magias: ["Minor Illusion", "Sleep"] });
+assert(f.conjuracao.magias.includes("Sempre preparadas (Arcane Trickster): Mage Hand") && f.conjuracao.atributo === "int");
+// Battle Master: manobras, dados de superioridade, Student of War
+eq([3, 7, 10, 15].map((n) => ctS("Fighter", "Battle Master", n).manobras), [3, 5, 7, 9], "manobras");
+f = sub("Fighter", "Battle Master", 3, { manobras: ["Riposte", "Parry", "Trip Attack"], pericias_sub: ["historia"], ferramenta_sub: "Smith's Tools" });
+assert(f.recursos.some((r) => r.nome === "Dados de Superioridade (d8)" && r.maximo === 4 && r.recupera === "curto"));
+assert(f.caracteristicas_lista.filter((x) => x.origem === "Manobra (Battle Master)").length === 3);
+assert(f.pericias_proficientes.includes("historia") && f.proficiencias_e_idiomas.includes("Smith's Tools"));
+f = sub("Fighter", "Battle Master", 10); assert(f.recursos.some((r) => r.nome === "Dados de Superioridade (d10)" && r.maximo === 5));
+// Champion: segundo estilo de luta no 7
+assert.equal(ctS("Fighter", "Champion", 7).estilos_extras, 1); assert.equal(ctS("Fighter", "Champion", 6).estilos_extras, 0);
+f = sub("Fighter", "Champion", 7, { estilo_de_luta: "Archery", estilo_de_luta_2: "Defense", armadura: "Chain Mail" });
+assert.equal(f.ca, 17, "Defense como estilo adicional vale");
+// Psi Warrior e Soulknife: dados de energia
+f = sub("Fighter", "Psi Warrior", 5); assert(f.recursos.some((r) => r.nome === "Dados de Energia Psiônica (d8)" && r.maximo === 6));
+f = sub("Rogue", "Soulknife", 3); assert(f.recursos.some((r) => r.nome === "Dados de Energia Psiônica (d6)" && r.maximo === 4));
+// Domínios, juramentos, patronos: magias sempre preparadas por nível
+f = sub("Cleric", "Life Domain", 5); assert(f.conjuracao.magias.includes("Revivify") && f.conjuracao.magias.includes("Bless"));
+f = sub("Cleric", "Life Domain", 3); assert(!f.conjuracao.magias.includes("Revivify"));
+// Círculo da Terra: magias do tipo de terra escolhido
+f = sub("Druid", "Circle of the Land", 5, { sub_escolhas: { terra: "Arid Land" } });
+assert(f.conjuracao.magias.includes("Fireball") && f.conjuracao.magias.includes("Burning Hands") && !f.conjuracao.magias.includes("Sleet Storm"));
+// College of Lore: 3 perícias no 3, Magical Discoveries no 6
+eq([ctS("Bard", "College of Lore", 3).pericias_sub.quantidade, ctS("Bard", "College of Lore", 5).magias_escolha.length, ctS("Bard", "College of Lore", 6).magias_escolha[0].quantidade], [3, 0, 2]);
+f = sub("Bard", "College of Lore", 6, { pericias_sub: ["arcanismo", "historia", "medicina"], magias_extra: [["Fireball", "Guiding Bolt"]] });
+assert(f.conjuracao.magias.includes("Sempre preparadas (College of Lore): Fireball, Guiding Bolt"));
+assert(["arcanismo", "historia", "medicina"].every((p) => f.pericias_proficientes.includes(p)));
+// Evocador: magias de Evocação grátis no grimório
+const ev = ctS("Wizard", "Evoker", 3).magias_escolha[0]; eq([ev.quantidade, ev.escola, ev.preparada], [2, "Evocação", false]);
+assert(C.opcoesDeMagiaExtra(ev, D, 2).every((s) => s.escola === "Evocação" && s.nivel <= 2 && s.classes.includes("Wizard")));
+f = sub("Wizard", "Evoker", 3, { magias_extra: [["Fire Bolt", "Shatter"]] }); assert(f.conjuracao.magias.includes("Grimório, grátis pela escola: Fire Bolt, Shatter"));
+// Escolhas nomeadas
+f = sub("Ranger", "Hunter", 7, { sub_escolhas: { presa: "Colossus Slayer", taticas: "Multiattack Defense" } });
+assert(f.caracteristicas_lista.some((x) => x.nome === "Hunter's Prey: Colossus Slayer") && f.caracteristicas_lista.some((x) => x.nome === "Defensive Tactics: Multiattack Defense"));
+// Feitiçaria Lunar: magias das três fases
+f = sub("Sorcerer", "Lunar Sorcery", 3); assert(["Shield", "Ray of Sickness", "Color Spray"].every((m) => f.conjuracao.magias.includes(m)));
+// Psi Warrior (não conjurador) lista as magias da subclasse
+assert(sub("Monk", "Warrior of Shadow", 3).magias_lista.length > 0);
+// toda subclasse em todo nível continua sem erro
+for (const cls of D.classes) for (const s of cls.subclasses) for (let n = 1; n <= 20; n++) {
+  const g2 = sub(cls.nome, s.nome, n, { sub_escolhas: { terra: "Polar Land" } });
+  assert(g2.pv_max > 0 && Number.isFinite(g2.ca));
+}
+console.log("subclasses: ok");

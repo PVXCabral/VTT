@@ -24,6 +24,19 @@ const Criador = (() => {
     Tiefling: { rotulo: "Legado ínfero", opcoes: { Abyssal: "", Chthonic: "", Infernal: "" } },
   };
   const ESTILO_DE_LUTA = { Fighter: 1, Paladin: 2, Ranger: 2 };
+  // Escolhas de subclasse que não vêm em listas do 5etools (nomes das opções de 2024).
+  const ESCOLHAS_DE_SUBCLASSE = {
+    Hunter: [
+      { id: "presa", nivel: 3, rotulo: "Hunter's Prey", opcoes: ["Colossus Slayer", "Horde Breaker"] },
+      { id: "taticas", nivel: 7, rotulo: "Defensive Tactics", opcoes: ["Escape the Horde", "Multiattack Defense"] },
+    ],
+    "Beast Master": [{ id: "companheiro", nivel: 3, rotulo: "Primal Companion", opcoes: ["Beast of the Land", "Beast of the Sea", "Beast of the Sky"] }],
+    "Path of the Wild Heart": [{ id: "aspecto", nivel: 6, rotulo: "Aspect of the Wilds", opcoes: ["Owl", "Panther", "Salmon"] }],
+    "Draconic Sorcery": [{ id: "afinidade", nivel: 6, rotulo: "Elemental Affinity", opcoes: ["Acid", "Cold", "Fire", "Lightning", "Poison"] }],
+    "Circle of the Land": [{ id: "terra", nivel: 3, rotulo: "Tipo de terra (Circle Spells)", opcoes: ["Arid Land", "Polar Land", "Temperate Land", "Tropical Land"] }],
+  };
+  // Perícias extras de subclasse: College of Lore (3 quaisquer), Battle Master (1 da lista do Guerreiro).
+  const PERICIAS_DE_SUBCLASSE = { "College of Lore": { quantidade: 3, todas: true }, "Battle Master": { quantidade: 1, todas: false } };
 
   function padrao(ficha) {
     return {
@@ -34,6 +47,7 @@ const Criador = (() => {
       melhorias: [], talento_extra: "", estilo_de_luta: "", pericias_classe: [], especialidades: [],
       maestrias: [], invocacoes: [], metamagias: [],
       armadura: "", escudo: false, armas: [], magias: [],
+      manobras: [], sub_escolhas: {}, magias_extra: [], pericias_sub: [], ferramenta_sub: "", estilo_de_luta_2: "",
       ...(ficha?.criacao || {}),
     };
   }
@@ -65,8 +79,20 @@ const Criador = (() => {
   }
 
   // Quantas escolhas a classe dá até o nível n.
-  function contagens(cls, n, dados) {
+  // A subclasse escolhida, se o nível já permite (nível 3).
+  const subclasseDe = (cls, n, c) => (cls && c && n >= 3 ? achar(cls.subclasses, c.subclasse) : null);
+
+  const acumulado = (progressao, n) => Object.entries(progressao || {}).reduce((v, [nv, q]) => (+nv <= n ? Math.max(v, +q) : v), 0);
+
+  function contagens(cls, n, dados, c) {
     const nivelDe = (nome) => (cls?.caracteristicas.find((f) => f.nome === nome)?.niveis || []).filter((l) => l <= n);
+    const sub = subclasseDe(cls, n, c);
+    const conjSub = !cls?.conjuracao ? sub?.conjuracao : null;
+    let circulo = nivelMaxMagia(cls, n);
+    if (conjSub) (conjSub.espacos?.[n - 1] || []).forEach((v, i) => { if (v > 0) circulo = Math.max(circulo, i + 1); });
+    const listaClasse = conjSub ? achar(dados?.classes, conjSub.lista) : cls;
+    const opcaoManobras = (sub?.opcoes || []).find((o) => o.tipo === "MV:B");
+    const estilosExtras = (sub?.talentos || []).filter((t) => t.categoria === "Estilo de Luta").reduce((q, t) => q + acumulado(t.progressao, n), 0);
     const melhorias = nivelDe("Ability Score Improvement");
     const epico = nivelDe("Epic Boon");
     let metamagias = 0;
@@ -78,9 +104,17 @@ const Criador = (() => {
       maestrias: +cls?.colunas?.["Weapon Mastery"]?.[n - 1] || 0,
       invocacoes: +cls?.colunas?.Invocations?.[n - 1] || 0,
       metamagias,
-      truques: cls?.truques?.[n - 1] || 0,
-      preparadas: cls?.magias_preparadas?.[n - 1] || 0,
-      circulo: nivelMaxMagia(cls, n),
+      truques: conjSub ? conjSub.truques?.[n - 1] || 0 : cls?.truques?.[n - 1] || 0,
+      preparadas: conjSub ? conjSub.preparadas?.[n - 1] || 0 : cls?.magias_preparadas?.[n - 1] || 0,
+      circulo,
+      conjurador: !!(cls?.conjuracao || conjSub),
+      lista_magias: (cls?.conjuracao || conjSub) ? listaClasse?.lista_de_magias || [] : [],
+      sub, conjSub,
+      manobras: acumulado(opcaoManobras?.progressao, n),
+      estilos_extras: estilosExtras,
+      escolhas_sub: (ESCOLHAS_DE_SUBCLASSE[sub?.nome] || []).filter((e) => e.nivel <= n),
+      pericias_sub: sub ? PERICIAS_DE_SUBCLASSE[sub.nome] || null : null,
+      magias_escolha: (sub?.magias_escolha || []).filter((e) => e.nivel <= n),
       dados,
     };
   }
@@ -120,6 +154,7 @@ const Criador = (() => {
     if (ant?.talento) lista.push({ nome: ant.talento, origem: "antecedente" });
     if (c.especie === "Human" && c.talento_extra) lista.push({ nome: c.talento_extra, origem: "Humano (Versátil)" });
     if (contagens(cls, n).estilo && c.estilo_de_luta) lista.push({ nome: c.estilo_de_luta, origem: "estilo de luta" });
+    if (contagens(cls, n, dados, c).estilos_extras && c.estilo_de_luta_2) lista.push({ nome: c.estilo_de_luta_2, origem: "estilo de luta adicional" });
     contagens(cls, n).melhorias.forEach((m, i) => {
       const e = c.melhorias[i];
       if (e?.tipo === "talento" && e.talento) lista.push({ nome: e.talento, origem: `nível ${m.nivel}` });
@@ -128,6 +163,24 @@ const Criador = (() => {
   }
 
   const temTalento = (lista, nome) => lista.some((t) => t.nome.split(" (")[0] === nome);
+
+  // Magias que a subclasse dá sempre preparadas até o nível n (inclui o tipo de terra).
+  function magiasDaSubclasse(sub, n, c) {
+    if (!sub) return [];
+    let grupos = sub.magias_sempre ? [{ por_nivel: sub.magias_sempre }] : [];
+    if (sub.magias_grupos) {
+      grupos = sub.magias_grupos_modo === "escolha"
+        ? sub.magias_grupos.filter((g) => g.nome === c.sub_escolhas?.terra)
+        : sub.magias_grupos;
+    }
+    return [...new Set(grupos.flatMap((g) => g.por_nivel.filter((p) => p.nivel <= n).flatMap((p) => p.magias)))];
+  }
+
+  // Magias que a subclasse deixa escolher (Magical Discoveries, Savant do Mago).
+  function opcoesDeMagiaExtra(escolha, dados, circulo) {
+    return dados.magias.filter((s) => escolha.niveis.includes(s.nivel) && s.nivel <= Math.max(circulo, 0)
+      && escolha.classes.some((cl) => s.classes.includes(cl)) && (!escolha.escola || s.escola === escolha.escola));
+  }
 
   // Monta a ficha a partir das escolhas, preservando o que muda em jogo.
   function aplicar(ficha, c, dados) {
@@ -143,7 +196,7 @@ const Criador = (() => {
     const prof = 2 + Math.floor((n - 1) / 4);
     const sub = cls && n >= 3 ? achar(cls.subclasses, c.subclasse) : null;
     const talentos = talentosEscolhidos(c, n, cls, dados);
-    const ct = contagens(cls, n);
+    const ct = contagens(cls, n, dados, c);
 
     f.especie = esp ? esp.nome_pt + (c.linhagem ? ` — ${c.linhagem}` : "") : "";
     f.classe = cls ? `${cls.nome_pt} (${cls.nome})` : "";
@@ -169,7 +222,8 @@ const Criador = (() => {
     }
 
     // Perícias e especialidades
-    const pericias = new Set([...(ant?.pericias || []), ...c.pericias_classe, ...c.pericias_especie]);
+    const pericias = new Set([...(ant?.pericias || []), ...c.pericias_classe, ...c.pericias_especie,
+      ...(ct.pericias_sub ? (c.pericias_sub || []).slice(0, ct.pericias_sub.quantidade) : [])]);
     f.pericias_proficientes = [...pericias];
     f.pericias_especialista = c.especialidades.filter((p) => pericias.has(p)).slice(0, ct.especialidades);
 
@@ -208,22 +262,30 @@ const Criador = (() => {
     f.ataques = ataques;
 
     // Conjuração
-    if (cls?.conjuracao) {
-      f.conjuracao.atributo = cls.conjuracao;
+    const sempre = magiasDaSubclasse(ct.sub, n, c);
+    const extras = ct.magias_escolha.flatMap((e, i) => (c.magias_extra?.[i] || []).slice(0, e.quantidade).map((nome) => ({ nome, preparada: e.preparada })));
+    if (ct.conjurador) {
+      f.conjuracao.atributo = cls.conjuracao || ct.conjSub.atributo;
       const max = Array(9).fill(0);
       if (cls.pacto) { const nv = cls.pacto.nivel[n - 1]; if (nv) max[nv - 1] = cls.pacto.espacos[n - 1]; }
-      else (cls.espacos?.[n - 1] || []).forEach((v, i) => (max[i] = v));
+      else ((cls.conjuracao ? cls.espacos : ct.conjSub.espacos)?.[n - 1] || []).forEach((v, i) => (max[i] = v));
       f.conjuracao.espacos_max = max;
       f.conjuracao.espacos_usados = (f.conjuracao.espacos_usados || Array(9).fill(0)).map((u, i) => Math.min(u || 0, max[i]));
-      const porNivel = {};
-      for (const nome of c.magias) {
-        const s = achar(dados.magias, nome);
-        if (s && cls.lista_de_magias.includes(s.nome) && s.nivel <= ct.circulo) (porNivel[s.nivel] ||= []).push(s.nome);
-      }
-      f.conjuracao.magias = Object.keys(porNivel).sort().map((k) => `${k === "0" ? "Truques" : `${k}º círculo`}: ${porNivel[k].join(", ")}`).join("\n");
     } else {
       f.conjuracao = { atributo: null, espacos_max: Array(9).fill(0), espacos_usados: Array(9).fill(0), magias: "" };
     }
+    const porNivel = {};
+    if (ct.conjurador) for (const nome of c.magias) {
+      const s = achar(dados.magias, nome);
+      if (s && ct.lista_magias.includes(s.nome) && s.nivel <= ct.circulo && !sempre.includes(s.nome)) (porNivel[s.nivel] ||= []).push(s.nome);
+    }
+    const linhas = Object.keys(porNivel).sort().map((k) => `${k === "0" ? "Truques" : `${k}º círculo`}: ${porNivel[k].join(", ")}`);
+    const sempreTodas = [...sempre, ...extras.filter((x) => x.preparada).map((x) => x.nome)];
+    if (sempreTodas.length) linhas.push(`Sempre preparadas (${ct.sub?.nome || "subclasse"}): ${sempreTodas.join(", ")}`);
+    const grimorio = extras.filter((x) => !x.preparada).map((x) => x.nome);
+    if (grimorio.length) linhas.push(`Grimório, grátis pela escola: ${grimorio.join(", ")}`);
+    f.conjuracao.magias = linhas.join("\n");
+    f.magias_lista = [...new Set([...Object.values(porNivel).flat(), ...sempreTodas, ...grimorio])];
 
     // Recursos (os criados à mão continuam)
     const gerados = [];
@@ -239,6 +301,12 @@ const Criador = (() => {
       if (cls.nome === "Fighter" && n >= 2) gerados.push({ nome: "Surto de Ação", maximo: n >= 17 ? 2 : 1, recupera: "curto" });
       if (cls.nome === "Cleric" || cls.nome === "Paladin") { /* Canalizar Divindade vem da tabela */ }
     }
+    if (ct.sub?.nome === "Battle Master") {
+      gerados.push({ nome: `Dados de Superioridade (d${n >= 18 ? 12 : n >= 10 ? 10 : 8})`, maximo: n >= 15 ? 6 : n >= 7 ? 5 : 4, recupera: "curto" });
+    }
+    const tamanho = ct.sub?.tabela?.find((t) => /Die Size/.test(t.rotulo))?.valores[n - 1];
+    const numero = ct.sub?.tabela?.find((t) => /Number/.test(t.rotulo))?.valores[n - 1];
+    if (tamanho && numero) gerados.push({ nome: `Dados de Energia Psiônica (${tamanho})`, maximo: +numero, recupera: "longo" });
     if (c.especie === "Dragonborn") gerados.push({ nome: "Sopro Dracônico", maximo: prof, recupera: "longo" });
     if (c.especie === "Orc") gerados.push({ nome: "Ímpeto de Adrenalina", maximo: prof, recupera: "curto" });
     if (c.especie === "Dwarf") gerados.push({ nome: "Sentido Rochoso", maximo: prof, recupera: "longo" });
@@ -266,6 +334,9 @@ const Criador = (() => {
       com(x.nome, `${cls.nome_pt} ${x.niveis.filter((l) => l <= n).join(", ")}`, x.texto);
     }
     if (sub) for (const x of sub.caracteristicas) if (x.nivel <= n) com(x.nome, `${sub.nome} ${x.niveis.filter((l) => l <= n).join(", ")}`, x.texto);
+    for (const e of ct.escolhas_sub) if (c.sub_escolhas?.[e.id]) com(`${e.rotulo}: ${c.sub_escolhas[e.id]}`, ct.sub.nome, "");
+    for (const nome of (c.manobras || []).slice(0, ct.manobras)) com(nome, "Manobra (Battle Master)", achar(dados.manobras, nome)?.texto);
+    if (ct.sub?.nome === "Battle Master" && c.ferramenta_sub) com(`Student of War: ${c.ferramenta_sub}`, "Battle Master", "");
     for (const nome of c.invocacoes.slice(0, ct.invocacoes)) com(nome, "Invocação Mística", achar(dados.invocacoes, nome)?.texto);
     for (const nome of c.metamagias.slice(0, ct.metamagias)) com(nome, "Metamagia", achar(dados.metamagias, nome)?.texto);
     f.caracteristicas_lista = blocos;
@@ -279,7 +350,8 @@ const Criador = (() => {
     f.proficiencias_e_idiomas = [
       cls?.armaduras.length ? `Armaduras: ${cls.armaduras.join(", ")}` : "",
       cls ? `Armas: ${cls.armas.join(", ")}` : "",
-      ferramentas.length ? `Ferramentas: ${ferramentas.join(", ")}` : "",
+      [...ferramentas, ...(ct.sub?.nome === "Battle Master" && c.ferramenta_sub ? [c.ferramenta_sub] : [])].length
+        ? `Ferramentas: ${[...ferramentas, ...(ct.sub?.nome === "Battle Master" && c.ferramenta_sub ? [c.ferramenta_sub] : [])].join(", ")}` : "",
       `Idiomas: Comum e mais ${2 + (ant?.idiomas_extras || 0)} à sua escolha`,
       esp?.visao_no_escuro ? `Visão no escuro ${String(Math.round(esp.visao_no_escuro * 0.3))} m` : "",
       esp ? `Tamanho: ${esp.tamanho}` : "",
@@ -290,7 +362,8 @@ const Criador = (() => {
     return f;
   }
 
-  return { ATR, ATR_EN, PADRAO, CUSTO, LINHAGENS, PERSONALIZADO, antecedenteDe, padrao, achar, aplicar, contagens, atributos, bonusDoAntecedente, nivelMaxMagia, talentosEscolhidos };
+  return { ATR, ATR_EN, PADRAO, CUSTO, LINHAGENS, PERSONALIZADO, ESCOLHAS_DE_SUBCLASSE, antecedenteDe, padrao, achar,
+    magiasDaSubclasse, opcoesDeMagiaExtra, subclasseDe, aplicar, contagens, atributos, bonusDoAntecedente, nivelMaxMagia, talentosEscolhidos };
 })();
 
 if (typeof module !== "undefined") module.exports = Criador;
