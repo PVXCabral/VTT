@@ -118,7 +118,7 @@ const EditorFicha = (() => {
       const n = f.nivel || 1;
       const cls = C.achar(dados.classes, c.classe);
       const esp = C.achar(dados.especies, c.especie);
-      const ant = C.achar(dados.antecedentes, c.antecedente);
+      const ant = C.antecedenteDe(c, dados);
       const ct = C.contagens(cls, n, dados);
       const bloco = (titulo, ...filhos) => escolhas.append(el("div", { class: "bloco" }, el("h4", {}, titulo), ...filhos));
 
@@ -126,7 +126,9 @@ const EditorFicha = (() => {
       const origem = [
         selecao("c-especie", "Espécie", dados.especies.map((e) => [e.nome, `${e.nome_pt}${e.nome_pt !== e.nome ? ` (${e.nome})` : ""}${e.fonte === "DSotDQ" ? " · Dragonlance" : ""}`]),
           c.especie, (v) => { c.especie = v; c.linhagem = ""; c.pericias_especie = []; c.talento_extra = ""; mudou(); }),
-        selecao("c-antecedente", "Antecedente", dados.antecedentes.map((b) => [b.nome, `${b.nome_pt}${b.nome_pt !== b.nome ? ` (${b.nome})` : ""}${b.fonte === "DSotDQ" ? " · Dragonlance" : ""}`]),
+        selecao("c-antecedente", "Antecedente", [
+          ...dados.antecedentes.map((b) => [b.nome, `${b.nome_pt}${b.nome_pt !== b.nome ? ` (${b.nome})` : ""}${b.fonte === "DSotDQ" ? " · Dragonlance" : ""}`]),
+          [C.PERSONALIZADO, "Personalizado (Custom Background)"]],
           c.antecedente, (v) => { c.antecedente = v; c.bonus = { tipo: "2+1", mais2: "", mais1: "", tres: [] }; mudou(); }),
         selecao("c-classe", "Classe", dados.classes.map((x) => [x.nome, `${x.nome_pt} (${x.nome})`]),
           c.classe, (v) => { c.classe = v; c.subclasse = ""; c.pericias_classe = []; c.especialidades = []; c.magias = []; c.maestrias = []; c.invocacoes = []; c.metamagias = []; c.estilo_de_luta = ""; mudou(); }),
@@ -151,7 +153,32 @@ const EditorFicha = (() => {
           dados.talentos.filter((t) => t.categoria === "Origem").map((t) => [t.nome, t.nome]), c.talento_extra, (v) => { c.talento_extra = v; mudou(); }));
       }
 
-      if (ant) {
+      if (ant?.personalizado) {
+        const p = (c.personalizado ||= { nome: "", atributos: [], pericias: [], ferramenta: "", talento: "" });
+        const nomeAnt = el("input", { id: "c-pers-nome", value: p.nome, maxlength: 60, placeholder: "Ex.: Refugiado de Solace", disabled: !editavel });
+        nomeAnt.addEventListener("input", () => { p.nome = nomeAnt.value; recalcular(); desenharFolha(); marcarEdicao(); });
+        const ferramenta = el("input", { id: "c-pers-ferr", value: p.ferramenta, maxlength: 60, list: "lista-ferramentas", placeholder: "Ex.: Thieves' Tools", disabled: !editavel });
+        ferramenta.addEventListener("input", () => { p.ferramenta = ferramenta.value; recalcular(); desenharFolha(); marcarEdicao(); });
+        const ferramentas = ["Alchemist's Supplies", "Brewer's Supplies", "Calligrapher's Supplies", "Carpenter's Tools", "Cartographer's Tools",
+          "Cobbler's Tools", "Cook's Utensils", "Disguise Kit", "Forgery Kit", "Gaming Set", "Glassblower's Tools", "Herbalism Kit",
+          "Jeweler's Tools", "Leatherworker's Tools", "Mason's Tools", "Musical Instrument", "Navigator's Tools", "Painter's Supplies",
+          "Poisoner's Kit", "Potter's Tools", "Smith's Tools", "Thieves' Tools", "Tinker's Tools", "Weaver's Tools", "Woodcarver's Tools"];
+        bloco("Antecedente personalizado",
+          el("p", { class: "dica" }, "Regra de 2024: escolha três atributos, um talento de origem, duas perícias e uma ferramenta. Equipamento: 50 PO em itens (ou 50 PO)."),
+          el("label", { for: "c-pers-nome" }, "Nome do antecedente", nomeAnt),
+          el("p", {}, "Três atributos", contador(p.atributos.length, 3)),
+          caixas("c-pers-atr", Object.keys(C.ATR).map((a) => [a, nomeAtr(a)]), p.atributos, 3, (v) => {
+            p.atributos = v;
+            c.bonus = { ...c.bonus, mais2: v.includes(c.bonus.mais2) ? c.bonus.mais2 : "", mais1: v.includes(c.bonus.mais1) ? c.bonus.mais1 : "", tres: (c.bonus.tres || []).filter((a) => v.includes(a)) };
+            mudou();
+          }, 3),
+          selecao("c-pers-talento", "Talento de origem", dados.talentos.filter((t) => t.categoria === "Origem").map((t) => [t.nome, t.nome]), p.talento, (v) => { p.talento = v; mudou(); }),
+          el("p", {}, "Duas perícias", contador(p.pericias.length, 2)),
+          caixas("c-pers-per", Object.entries(R.PER).map(([k, [, nomeP]]) => [k, nomeP]), p.pericias, 2, (v) => { p.pericias = v; mudou(); }, 3),
+          el("label", { for: "c-pers-ferr" }, "Ferramenta", ferramenta),
+          el("datalist", { id: "lista-ferramentas" }, ...ferramentas.map((t) => el("option", { value: t }))));
+      }
+      if (ant && ant.atributos.length) {
         const op = ant.atributos.map((a) => [a, nomeAtr(a)]);
         const tipo = el("div", { class: "modos" },
           ...[["2+1", "+2 e +1"], ["1+1+1", "+1 em três"]].map(([v, t]) => {
@@ -164,8 +191,8 @@ const EditorFicha = (() => {
           : [el("div", { class: "grade" },
             selecao("c-mais2", "+2 em", op, c.bonus.mais2, (v) => { c.bonus.mais2 = v; if (c.bonus.mais1 === v) c.bonus.mais1 = ""; mudou(); }, "—"),
             selecao("c-mais1", "+1 em", op.filter(([a]) => a !== c.bonus.mais2), c.bonus.mais1, (v) => { c.bonus.mais1 = v; mudou(); }, "—"))];
-        bloco(`Antecedente: ${ant.nome_pt}`,
-          el("p", { class: "dica" }, `Perícias: ${ant.pericias.map(perNome).join(", ")} · Talento: ${ant.talento}${ant.ferramentas.length ? ` · Ferramenta: ${ant.ferramentas.join(", ")}` : ""}`),
+        bloco(ant.personalizado ? "Bônus de atributo do antecedente" : `Antecedente: ${ant.nome_pt}`,
+          ant.personalizado ? null : el("p", { class: "dica" }, `Perícias: ${ant.pericias.map(perNome).join(", ")} · Talento: ${ant.talento}${ant.ferramentas.length ? ` · Ferramenta: ${ant.ferramentas.join(", ")}` : ""}`),
           tipo, ...linhas);
       }
 
@@ -183,7 +210,7 @@ const EditorFicha = (() => {
         });
         return b;
       }));
-      const ant2 = C.bonusDoAntecedente(c);
+      const ant2 = C.bonusDoAntecedente(c, ant?.personalizado ? ant.atributos : null);
       const finais = C.atributos(c, n, cls);
       const custo = Object.values(c.base).reduce((s, v) => s + (C.CUSTO[v] ?? 99), 0);
       const tabela = el("div", { class: "atr-tabela" },

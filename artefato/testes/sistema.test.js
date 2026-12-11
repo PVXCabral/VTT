@@ -77,3 +77,19 @@ let g = C.aplicar({ ...vazia(1), dados_de_vida_restantes: 1 }, { ...C.padrao(nul
 g.nivel = 3; g = C.aplicar(g, { ...C.padrao(g), classe: "Sorcerer" }, D); assert.equal(g.dados_de_vida_restantes, 3, "nível 3 → 3 dados");
 g.dados_de_vida_restantes = 1; g.nivel = 5; g = C.aplicar(g, g.criacao, D); assert.equal(g.dados_de_vida_restantes, 3, "gastou 2, subiu 2 níveis");
 console.log("dados de vida: ok");
+// antecedente personalizado (2024): três atributos, talento de origem, duas perícias, ferramenta
+let p = montar("Rogue", 1, { antecedente: C.PERSONALIZADO, bonus: { tipo: "2+1", mais2: "des", mais1: "int", tres: [] },
+  personalizado: { nome: "Refugiado de Solace", atributos: ["des", "int", "sab"], pericias: ["furtividade", "sobrevivencia"], ferramenta: "Thieves' Tools", talento: "Lucky" },
+  pericias_classe: ["acrobacia", "enganacao", "intuicao", "percepcao"] });
+assert.equal(p.antecedente, "Refugiado de Solace (personalizado)");
+assert.equal(p.atributos.des, 16); assert.equal(p.atributos.int, 13);
+assert(p.pericias_proficientes.includes("furtividade") && p.pericias_proficientes.includes("sobrevivencia"));
+assert(p.proficiencias_e_idiomas.includes("Thieves' Tools"));
+assert(p.recursos.some((r) => r.nome === "Pontos de Sorte" && r.maximo === 2), "Lucky dá pontos de sorte");
+assert(p.caracteristicas_lista.some((x) => x.nome === "Lucky"));
+// bônus em atributo fora dos três escolhidos não vale
+p = montar("Rogue", 1, { antecedente: C.PERSONALIZADO, bonus: { tipo: "2+1", mais2: "for", mais1: "des", tres: [] },
+  personalizado: { nome: "", atributos: ["des", "int", "sab"], pericias: [], ferramenta: "", talento: "" } });
+assert.equal(p.atributos.for, 15); assert.equal(p.atributos.des, 15);
+assert.equal(p.antecedente, "Antecedente personalizado");
+console.log("antecedente personalizado: ok");

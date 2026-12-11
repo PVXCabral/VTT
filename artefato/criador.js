@@ -27,7 +27,8 @@ const Criador = (() => {
 
   function padrao(ficha) {
     return {
-      especie: "", linhagem: "", pericias_especie: [], antecedente: "", bonus: { tipo: "2+1", mais2: "", mais1: "", tres: [] },
+      especie: "", linhagem: "", pericias_especie: [], antecedente: "",
+      personalizado: { nome: "", atributos: [], pericias: [], ferramenta: "", talento: "" }, bonus: { tipo: "2+1", mais2: "", mais1: "", tres: [] },
       classe: "", subclasse: "",
       metodo: "padrao", base: { for: 8, des: 8, con: 8, int: 8, sab: 8, car: 8 },
       melhorias: [], talento_extra: "", estilo_de_luta: "", pericias_classe: [], especialidades: [],
@@ -38,6 +39,22 @@ const Criador = (() => {
   }
 
   const achar = (lista, nome) => (lista || []).find((x) => x.nome === nome);
+  const PERSONALIZADO = "__personalizado__";
+
+  // Antecedente personalizado (regra de 2024): três atributos, um talento de
+  // origem, duas perícias, uma ferramenta e 50 PO de equipamento.
+  function antecedenteDe(c, dados) {
+    if (c.antecedente !== PERSONALIZADO) return achar(dados.antecedentes, c.antecedente);
+    const p = c.personalizado || {};
+    const talento = achar(dados.talentos, p.talento);
+    return {
+      nome: p.nome || "Custom Background", nome_pt: p.nome || "Antecedente personalizado", personalizado: true,
+      atributos: (p.atributos || []).slice(0, 3), pericias: (p.pericias || []).slice(0, 2),
+      ferramentas: p.ferramenta ? [p.ferramenta] : [], idiomas_extras: 0,
+      talento: p.talento || "", talento_texto: talento?.texto || "",
+      equipamento: "Equipamento à escolha no valor de 50 PO (ou 50 PO).",
+    };
+  }
 
   function nivelMaxMagia(cls, n) {
     if (!cls?.conjuracao) return 0;
@@ -68,15 +85,20 @@ const Criador = (() => {
     };
   }
 
-  function bonusDoAntecedente(c) {
+  function bonusDoAntecedente(c, permitidos) {
     const b = { for: 0, des: 0, con: 0, int: 0, sab: 0, car: 0 };
+    if (permitidos) {
+      const ok = (a) => permitidos.includes(a);
+      c = { bonus: { ...c.bonus, mais2: ok(c.bonus.mais2) ? c.bonus.mais2 : "", mais1: ok(c.bonus.mais1) ? c.bonus.mais1 : "",
+        tres: (c.bonus.tres || []).filter(ok) } };
+    }
     if (c.bonus.tipo === "1+1+1") for (const a of c.bonus.tres || []) b[a] += 1;
     else { if (c.bonus.mais2) b[c.bonus.mais2] += 2; if (c.bonus.mais1) b[c.bonus.mais1] += 1; }
     return b;
   }
 
   function atributos(c, n, cls) {
-    const ant = bonusDoAntecedente(c);
+    const ant = bonusDoAntecedente(c, c.antecedente === PERSONALIZADO ? (c.personalizado?.atributos || []) : null);
     const a = {};
     for (const k of Object.keys(ATR)) a[k] = Math.min(20, (+c.base[k] || 8) + ant[k]);
     const ct = contagens(cls, n);
@@ -93,7 +115,7 @@ const Criador = (() => {
   }
 
   function talentosEscolhidos(c, n, cls, dados) {
-    const ant = achar(dados.antecedentes, c.antecedente);
+    const ant = antecedenteDe(c, dados);
     const lista = [];
     if (ant?.talento) lista.push({ nome: ant.talento, origem: "antecedente" });
     if (c.especie === "Human" && c.talento_extra) lista.push({ nome: c.talento_extra, origem: "Humano (Versátil)" });
@@ -111,7 +133,7 @@ const Criador = (() => {
   function aplicar(ficha, c, dados) {
     const cls = achar(dados.classes, c.classe);
     const esp = achar(dados.especies, c.especie);
-    const ant = achar(dados.antecedentes, c.antecedente);
+    const ant = antecedenteDe(c, dados);
     const n = Math.max(1, Math.min(20, +ficha.nivel || 1));
     const f = structuredClone(ficha);
     f.modo = "regras";
@@ -126,7 +148,8 @@ const Criador = (() => {
     f.especie = esp ? esp.nome_pt + (c.linhagem ? ` — ${c.linhagem}` : "") : "";
     f.classe = cls ? `${cls.nome_pt} (${cls.nome})` : "";
     f.subclasse = sub ? sub.nome : "";
-    f.antecedente = ant ? `${ant.nome_pt} (${ant.nome})` : "";
+    f.antecedente = !ant ? "" : ant.personalizado ? (c.personalizado?.nome ? `${c.personalizado.nome} (personalizado)` : "Antecedente personalizado")
+      : `${ant.nome_pt} (${ant.nome})`;
 
     // Pontos de vida
     if (cls) {
@@ -267,7 +290,7 @@ const Criador = (() => {
     return f;
   }
 
-  return { ATR, ATR_EN, PADRAO, CUSTO, LINHAGENS, padrao, achar, aplicar, contagens, atributos, bonusDoAntecedente, nivelMaxMagia, talentosEscolhidos };
+  return { ATR, ATR_EN, PADRAO, CUSTO, LINHAGENS, PERSONALIZADO, antecedenteDe, padrao, achar, aplicar, contagens, atributos, bonusDoAntecedente, nivelMaxMagia, talentosEscolhidos };
 })();
 
 if (typeof module !== "undefined") module.exports = Criador;
