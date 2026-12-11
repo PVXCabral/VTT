@@ -41,7 +41,7 @@ const EditorFicha = (() => {
 
     modoRegras.addEventListener("click", () => { f.modo = "regras"; recalcular(); render(alvo, f, opcoes); marcarEdicao(); });
     modoManual.addEventListener("click", () => { f.modo = "manual"; render(alvo, f, opcoes); marcarEdicao(); });
-    nome.addEventListener("input", () => { f.nome = nome.value; marcarEdicao(); desenharFolha(); });
+    nome.addEventListener("input", () => { f.nome = nome.value; nome.dataset.sorteado = ""; marcarEdicao(); desenharFolha(); });
     let espera;
     nivel.addEventListener("input", () => {
       clearTimeout(espera);
@@ -125,6 +125,31 @@ const EditorFicha = (() => {
       const ant = C.antecedenteDe(c, dados);
       const ct = C.contagens(cls, n, dados, c);
       const bloco = (titulo, ...filhos) => escolhas.append(el("div", { class: "bloco" }, el("h4", {}, titulo), ...filhos));
+
+      // Personagem aleatório: só a classe é escolhida; o resto segue as regras.
+      if (editavel) {
+        const classeSorteio = el("select", { id: "c-aleatoria-classe" }, opt("", "Qualquer classe", ""),
+          ...dados.classes.map((x) => opt(x.nome, `${x.nome_pt} (${x.nome})`, c.classe)));
+        const gerar = el("button", { type: "button", id: "c-aleatoria" }, "Gerar");
+        gerar.addEventListener("click", () => {
+          const classe = classeSorteio.value || dados.classes[Math.floor(Math.random() * dados.classes.length)].nome;
+          const { escolhas: novas, nome: nomeSorteado } = C.aleatoria(classe, f.nivel || 1, dados);
+          c = novas;
+          // Personagem novo: recomeça PV, recursos, espaços e inventário.
+          Object.assign(f, { inventario: "", recursos: [], criacao_recursos: [], nivel_aplicado: 0, pv_max: 0, pv_atual: 0,
+            conjuracao: { atributo: null, espacos_max: Array(9).fill(0), espacos_usados: Array(9).fill(0), magias: "" } });
+          if (!nome.value.trim() || nome.dataset.sorteado === "1") {
+            nome.value = nomeSorteado;
+            nome.dataset.sorteado = "1";
+            f.nome = nomeSorteado;
+          }
+          mudou();
+          opcoes.aoAviso?.(`Personagem gerado: ${dados.classes.find((x) => x.nome === classe).nome_pt} nível ${f.nivel || 1}. Revise e salve.`);
+        });
+        escolhas.append(el("div", { class: "bloco aleatorio" }, el("h4", {}, "Personagem aleatório"),
+          el("p", { class: "dica" }, "Escolha a classe e clique em Gerar: espécie, antecedente, atributos, subclasse, perícias, equipamento e magias são sorteados dentro das regras, no nível acima. Depois ajuste o que quiser e salve."),
+          el("div", { class: "linha-aleatoria" }, el("label", { for: "c-aleatoria-classe" }, "Classe", classeSorteio), gerar)));
+      }
 
       // Origem
       const origem = [

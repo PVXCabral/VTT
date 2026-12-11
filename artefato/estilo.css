@@ -193,3 +193,6 @@ dialog::backdrop { background: rgb(0 0 0 / .6); }
 .texto-regra { white-space: pre-wrap; font-size: .92em; margin: .2em 0 .6em; }
 .ok { color: var(--sucesso); } .nok { color: var(--falha); }
 input[type=checkbox] { width: 18px; height: 18px; flex: none; accent-color: var(--ouro); }
+.linha-aleatoria { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: .5em; align-items: end; }
+.linha-aleatoria label { margin: 0; }
+.bloco.aleatorio { border-top: 0; margin-top: 0; padding-top: 0; }

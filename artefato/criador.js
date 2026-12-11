@@ -164,6 +164,144 @@ const Criador = (() => {
 
   const temTalento = (lista, nome) => lista.some((t) => t.nome.split(" (")[0] === nome);
 
+  // "Martial weapons that have the Finesse or Light property": basta uma das duas.
+  function proficienteComArma(cls, w) {
+    return (cls?.armas || []).some((a) => {
+      const t = a.toLowerCase();
+      if (!t.includes(w.categoria)) return false;
+      const exige = [t.includes("finesse") && "acuidade", t.includes("light") && "leve"].filter(Boolean);
+      return !exige.length || exige.some((p) => w.propriedades.includes(p));
+    });
+  }
+
+  // ---------- personagem aleatório ----------
+  const NOMES = ["Aldric", "Brienne", "Caelan", "Dara", "Eldon", "Fiora", "Garrick", "Hesper", "Ilsa", "Jorin", "Kaela", "Lorcan",
+    "Maelis", "Nerys", "Orrin", "Perrin", "Quenna", "Rurik", "Sable", "Tamsin", "Ulric", "Vesna", "Wren", "Yorik", "Zarina",
+    "Thalia", "Bram", "Corwin", "Isolde", "Merrick", "Lyra", "Darian", "Seren", "Tobin", "Elowen", "Kestrel"];
+  const FERRAMENTAS_ARTESAO = ["Smith's Tools", "Carpenter's Tools", "Leatherworker's Tools", "Mason's Tools", "Tinker's Tools", "Cook's Utensils"];
+  const sorteio = (lista) => lista[Math.floor(Math.random() * lista.length)];
+  function embaralhar(lista) {
+    const a = [...lista];
+    for (let i = a.length - 1; i > 0; i--) { const j = Math.floor(Math.random() * (i + 1)); [a[i], a[j]] = [a[j], a[i]]; }
+    return a;
+  }
+  const alguns = (lista, q) => embaralhar(lista).slice(0, Math.max(0, q));
+
+  // Gera escolhas completas e válidas para a classe no nível n: espécie, antecedente,
+  // atributos (conjunto padrão pelos atributos principais), subclasse, perícias,
+  // melhorias, opções de classe e subclasse, equipamento e magias.
+  function aleatoria(classe, n, dados) {
+    const cls = achar(dados.classes, classe);
+    // Classes com armas marciais priorizam o atributo de combate (Paladino: FOR antes de CAR).
+    const deCombate = cls.atributo_principal.filter((a) => a === "for" || a === "des");
+    const temMarcial = cls.armas.some((a) => /^martial/i.test(a));
+    const principal = temMarcial && deCombate.length ? sorteio(deCombate) : cls.atributo_principal.length ? sorteio(cls.atributo_principal) : "con";
+    const secundario = cls.atributo_principal.find((a) => a !== principal) || (cls.conjuracao && cls.conjuracao !== principal ? cls.conjuracao : "des");
+    const c = { ...padrao(null), classe, metodo: "padrao" };
+    const ordem = [...new Set([principal, secundario, "con", "des", "sab", "for", "int", "car"])];
+    ordem.forEach((a, i) => (c.base[a] = PADRAO[i]));
+
+    const esp = sorteio(dados.especies);
+    c.especie = esp.nome;
+    if (LINHAGENS[esp.nome]) c.linhagem = sorteio(Object.keys(LINHAGENS[esp.nome].opcoes));
+    // Antecedente que favoreça o atributo principal, quando houver.
+    const bons = dados.antecedentes.filter((b) => b.atributos.includes(principal));
+    const ant = sorteio(bons.length ? bons : dados.antecedentes);
+    c.antecedente = ant.nome;
+    const mais2 = ant.atributos.includes(principal) ? principal : sorteio(ant.atributos);
+    const mais1 = [secundario, "con", ...ant.atributos].find((a) => a !== mais2 && ant.atributos.includes(a));
+    c.bonus = { tipo: "2+1", mais2, mais1, tres: [] };
+    if (esp.pericias_escolha?.quantidade) c.pericias_especie = alguns(esp.pericias_escolha.de.filter((p) => !ant.pericias.includes(p)), esp.pericias_escolha.quantidade);
+    if (esp.nome === "Human") c.talento_extra = sorteio(dados.talentos.filter((t) => t.categoria === "Origem" && !ant.talento.startsWith(t.nome))).nome;
+
+    if (n >= 3) c.subclasse = sorteio(cls.subclasses).nome;
+    const jaTem = new Set([...ant.pericias, ...c.pericias_especie]);
+    c.pericias_classe = alguns(cls.pericias_escolha.de.filter((p) => !jaTem.has(p)), cls.pericias_escolha.quantidade);
+
+    let ct = contagens(cls, n, dados, c);
+    // Melhorias: +2 no principal até 20, depois no secundário e em CON.
+    const atual = atributos(c, n, cls);
+    c.melhorias = ct.melhorias.map((m) => {
+      const alvo = [principal, secundario, "con", "des"].find((a) => atual[a] <= (m.epico ? 28 : 18)) || principal;
+      atual[alvo] += 2;
+      return { tipo: "+2", a: alvo, b: "", talento: "" };
+    });
+    const treinadas = [...new Set([...jaTem, ...c.pericias_classe])];
+    c.especialidades = alguns(treinadas, ct.especialidades);
+    if (ct.estilo) c.estilo_de_luta = sorteio(dados.talentos.filter((t) => t.categoria === "Estilo de Luta")).nome;
+    c.invocacoes = alguns(dados.invocacoes.filter((x) => x.nivel_minimo <= n).map((x) => x.nome), ct.invocacoes);
+    c.metamagias = alguns(dados.metamagias.map((x) => x.nome), ct.metamagias);
+
+    // Subclasse
+    if (ct.sub) {
+      c.sub_escolhas = Object.fromEntries(ct.escolhas_sub.map((e) => [e.id, sorteio(e.opcoes)]));
+      if (ct.pericias_sub) {
+        const opcoes = (ct.pericias_sub.todas ? Object.keys(Regras.PER) : cls.pericias_escolha.de).filter((p) => !treinadas.includes(p));
+        c.pericias_sub = alguns(opcoes, ct.pericias_sub.quantidade);
+      }
+      if (ct.sub.nome === "Battle Master") c.ferramenta_sub = sorteio(FERRAMENTAS_ARTESAO);
+      c.manobras = alguns(dados.manobras.map((m) => m.nome), ct.manobras);
+      if (ct.estilos_extras) c.estilo_de_luta_2 = sorteio(dados.talentos.filter((t) => t.categoria === "Estilo de Luta" && t.nome !== c.estilo_de_luta)).nome;
+      ct = contagens(cls, n, dados, c);
+      const jaTemMagia = new Set(magiasDaSubclasse(ct.sub, n, c));
+      c.magias_extra = ct.magias_escolha.map((e) => {
+        const escolhidas = alguns(opcoesDeMagiaExtra(e, dados, Math.max(ct.circulo, 1)).map((s) => s.nome).filter((x) => !jaTemMagia.has(x)), e.quantidade);
+        escolhidas.forEach((x) => jaTemMagia.add(x));
+        return escolhidas;
+      });
+    }
+
+    // Equipamento: armas que combinam com o atributo principal; a melhor armadura com proficiência.
+    const marcial = cls.armas.some((a) => a.toLowerCase() === "martial");
+    const lutaComMagia = !!cls.conjuracao && !marcial && !["for", "des"].includes(principal);
+    const usaDes = principal === "des";
+    // Armas de fogo (Musket, Pistol) só entram se a mesa usar; fora do sorteio.
+    const armas = dados.armas.filter((w) => proficienteComArma(cls, w) && !["Musket", "Pistol"].includes(w.nome));
+    const corpo = armas.filter((w) => !w.distancia && (usaDes ? w.propriedades.includes("acuidade") : true));
+    const melhor = (lista) => embaralhar(lista).sort((a, b) => parseInt(b.dano.split("d")[1] || 0) - parseInt(a.dano.split("d")[1] || 0))[0];
+    const duasMaos = !usaDes && marcial && Math.random() < 0.5;
+    let escolhaArmas;
+    if (lutaComMagia) {
+      // Conjuradores: arma simples leve e uma besta ou funda.
+      const pref = cls.nome === "Cleric" ? ["Mace", "Warhammer"] : cls.nome === "Druid" ? ["Quarterstaff", "Sickle"] : ["Quarterstaff", "Dagger"];
+      escolhaArmas = [sorteio(pref.filter((x) => armas.some((w) => w.nome === x))), armas.some((w) => w.nome === "Light Crossbow") ? "Light Crossbow" : "Sling"];
+    } else {
+      const corpoAcorpo = duasMaos ? melhor(corpo.filter((w) => w.propriedades.includes("duas mãos"))) || melhor(corpo)
+        : melhor(corpo.filter((w) => !w.propriedades.includes("duas mãos"))) || melhor(corpo);
+      // Quem usa Força leva arma de arremesso; quem usa Destreza, arco ou besta.
+      const aDistancia = usaDes ? melhor(armas.filter((w) => w.distancia)) : sorteio(armas.filter((w) => w.propriedades.includes("arremesso") && !w.distancia));
+      escolhaArmas = [corpoAcorpo?.nome, aDistancia?.nome];
+    }
+    c.armas = [...new Set(escolhaArmas.filter(Boolean))];
+    c.maestrias = c.armas.slice(0, ct.maestrias);
+    if (ct.maestrias > c.maestrias.length) c.maestrias = c.armas;
+    const prof = cls.armaduras.join(" ").toLowerCase();
+    const temProf = (a) => prof.includes({ leve: "light", média: "medium", pesada: "heavy" }[a.tipo] || "x");
+    const forca = atributos(c, n, cls).for;
+    // Armaduras compráveis como equipamento inicial; furtividade só pesa para quem não usa armadura pesada.
+    const iniciais = ["Leather Armor", "Studded Leather Armor", "Hide Armor", "Chain Shirt", "Scale Mail", "Chain Mail"];
+    const usaPesada = prof.includes("heavy");
+    const candidatas = dados.armaduras.filter((a) => iniciais.includes(a.nome) && temProf(a) && forca >= (a.forca_minima || 0)
+      && (usaPesada || !a.desvantagem_furtividade));
+    const dex = mod(atributos(c, n, cls).des);
+    const caDe = (a) => a.ca + (a.tipo === "leve" ? dex : a.tipo === "média" ? Math.min(2, dex) : 0);
+    const semArmadura = cls.nome === "Barbarian" || cls.nome === "Monk" || c.subclasse === "Draconic Sorcery";
+    const escolhida = semArmadura ? null : [...candidatas].sort((a, b) => caDe(b) - caDe(a))[0];
+    c.armadura = escolhida?.nome || "";
+    c.escudo = prof.includes("shield") && !duasMaos && !usaDes && cls.nome !== "Monk";
+
+    // Magias: os limites de truques e preparadas, da lista da classe (ou subclasse).
+    if (ct.conjurador) {
+      const sempre = magiasDaSubclasse(ct.sub, n, c);
+      const lista = dados.magias.filter((s) => ct.lista_magias.includes(s.nome) && s.nivel <= ct.circulo && !sempre.includes(s.nome));
+      c.magias = [
+        ...alguns(lista.filter((s) => s.nivel === 0).map((s) => s.nome), ct.truques),
+        ...alguns(lista.filter((s) => s.nivel > 0).map((s) => s.nome), ct.preparadas),
+      ];
+    }
+    return { escolhas: c, nome: sorteio(NOMES) };
+  }
+
   // Magias que a subclasse dá sempre preparadas até o nível n (inclui o tipo de terra).
   function magiasDaSubclasse(sub, n, c) {
     if (!sub) return [];
@@ -242,10 +380,7 @@ const Criador = (() => {
     f.ca = ca + (c.escudo ? 2 : 0);
 
     // Ataques: desarmado + armas escolhidas
-    const proficiente = (w) => (cls?.armas || []).some((a) => {
-      const t = a.toLowerCase();
-      return t.includes(w.categoria) && (!t.includes("light") || w.propriedades.includes("leve")) && (!t.includes("finesse") || w.propriedades.includes("acuidade"));
-    });
+    const proficiente = (w) => proficienteComArma(cls, w);
     const ataques = [];
     const artes = cls?.nome === "Monk" ? cls.colunas["Martial Arts"]?.[n - 1] : null;
     ataques.push({ nome: "Unarmed Strike", atributo: artes && m("des") > m("for") ? "des" : "for", proficiente: true, bonus_extra: 0,
@@ -363,7 +498,7 @@ const Criador = (() => {
   }
 
   return { ATR, ATR_EN, PADRAO, CUSTO, LINHAGENS, PERSONALIZADO, ESCOLHAS_DE_SUBCLASSE, antecedenteDe, padrao, achar,
-    magiasDaSubclasse, opcoesDeMagiaExtra, subclasseDe, aplicar, contagens, atributos, bonusDoAntecedente, nivelMaxMagia, talentosEscolhidos };
+    magiasDaSubclasse, opcoesDeMagiaExtra, subclasseDe, aleatoria, proficienteComArma, aplicar, contagens, atributos, bonusDoAntecedente, nivelMaxMagia, talentosEscolhidos };
 })();
 
 if (typeof module !== "undefined") module.exports = Criador;

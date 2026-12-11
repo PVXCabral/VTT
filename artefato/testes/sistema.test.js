@@ -149,3 +149,42 @@ for (const cls of D.classes) for (const s of cls.subclasses) for (let n = 1; n <
   assert(g2.pv_max > 0 && Number.isFinite(g2.ca));
 }
 console.log("subclasses: ok");
+// ---------- personagem aleatório ----------
+assert(C.proficienteComArma(D.classes.find((x) => x.nome === "Rogue"), D.armas.find((w) => w.nome === "Rapier")), "Ladino é proficiente com rapieira (acuidade)");
+assert(C.proficienteComArma(D.classes.find((x) => x.nome === "Monk"), D.armas.find((w) => w.nome === "Shortsword")), "Monge: espada curta (leve)");
+assert(!C.proficienteComArma(D.classes.find((x) => x.nome === "Rogue"), D.armas.find((w) => w.nome === "Longsword")), "Ladino não usa espada longa");
+let geradas = 0;
+for (const cls of D.classes) for (let n = 1; n <= 20; n++) for (let k = 0; k < 15; k++) {
+  const { escolhas: e, nome } = C.aleatoria(cls.nome, n, D);
+  const fa = C.aplicar({ ...vazia(n), nome }, e, D);
+  const cta = C.contagens(cls, n, D, e);
+  const ctx2 = `${cls.nome} ${n} ${e.subclasse}`;
+  assert(nome && fa.pv_max > 0 && fa.ca >= 10, ctx2);
+  assert.equal(e.pericias_classe.length, cls.pericias_escolha.quantidade, ctx2 + " perícias");
+  assert.equal(new Set(fa.pericias_proficientes).size, fa.pericias_proficientes.length);
+  assert.equal(Object.values(e.base).sort((a, b) => b - a).join(), "15,14,13,12,10,8", ctx2 + " conjunto padrão");
+  assert(Object.values(fa.atributos).every((v) => v <= 20 || cta.melhorias.some((m) => m.epico)), ctx2 + " atributo acima de 20");
+  if (n >= 3) assert(e.subclasse, ctx2 + " sem subclasse");
+  assert.equal(e.especialidades.length, cta.especialidades, ctx2 + " expertise");
+  assert.equal(e.invocacoes.length, Math.min(cta.invocacoes, D.invocacoes.filter((x) => x.nivel_minimo <= n).length), ctx2 + " invocações");
+  assert.equal(e.metamagias.length, cta.metamagias, ctx2);
+  assert.equal(e.manobras.length, cta.manobras, ctx2 + " manobras");
+  if (cta.estilo) assert(e.estilo_de_luta, ctx2 + " estilo");
+  for (const es of cta.escolhas_sub) assert(e.sub_escolhas[es.id], ctx2 + " " + es.id);
+  for (const w of e.armas) assert(C.proficienteComArma(cls, D.armas.find((x) => x.nome === w)), ctx2 + " arma sem proficiência " + w);
+  assert(e.armas.length >= 1, ctx2 + " sem armas");
+  if (e.armadura) {
+    const a = D.armaduras.find((x) => x.nome === e.armadura);
+    assert(cls.armaduras.join(" ").toLowerCase().includes({ leve: "light", média: "medium", pesada: "heavy" }[a.tipo]), ctx2 + " armadura sem proficiência");
+    assert(fa.atributos.for >= a.forca_minima, ctx2 + " força mínima");
+  }
+  if (e.escudo) assert(cls.armaduras.includes("shield"), ctx2 + " escudo");
+  if (cta.conjurador) {
+    const t = e.magias.filter((m) => D.magias.find((s) => s.nome === m).nivel === 0).length;
+    assert(t <= cta.truques && e.magias.length - t <= cta.preparadas, ctx2 + " magias acima do limite");
+    assert(e.magias.every((m) => cta.lista_magias.includes(m)), ctx2 + " magia fora da lista");
+    assert(e.magias.every((m) => D.magias.find((s) => s.nome === m).nivel <= cta.circulo), ctx2 + " círculo");
+  } else assert.equal(e.magias.length, 0, ctx2);
+  geradas++;
+}
+console.log("personagens aleatórios válidos:", geradas);
