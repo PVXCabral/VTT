@@ -142,3 +142,8 @@ dialog::backdrop { background: rgb(0 0 0 / .6); }
 .na-mesa { display: grid; gap: .5em; margin-bottom: .5em; }
 .pessoa label { display: flex; justify-content: space-between; gap: .5em; margin: 0 0 .2em; color: var(--texto); }
 .pessoa .nome { font-weight: 600; }
+.criador { border-color: var(--ouro) !important; }
+.criador h4 { margin: .8em 0 .2em; font-family: Cinzel, Georgia, serif; }
+.criador details { margin: .3em 0; }
+.criador summary { cursor: pointer; color: var(--azul); padding: .3em 0; }
+.licenca { font-size: 13px; margin-top: 1.5em; }

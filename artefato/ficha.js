@@ -68,6 +68,18 @@ const EditorFicha = {
     const form = el("form", { class: "ficha", onsubmit: (e) => { e.preventDefault(); salvar(); } });
     const ro = !opcoes.editavel;
 
+    // Criador automático com as regras do SRD 5.2
+    let criador = null;
+    if (opcoes.srd && !ro && typeof Criador !== "undefined") {
+      criador = Criador.painel(f, opcoes.srd, (escolhas) => {
+        const nova = Criador.aplicar(coletar(), escolhas, opcoes.srd);
+        EditorFicha.render(alvo, nova, opcoes);
+        alvo.querySelector("form")?.dispatchEvent(new Event("input", { bubbles: true }));
+        opcoes.aoAplicar?.();
+      });
+      form.append(criador.elemento);
+    }
+
     // Identidade
     form.append(el("fieldset", {}, el("legend", {}, "Personagem"),
       el("div", { class: "grade" },
@@ -192,6 +204,7 @@ const EditorFicha = {
     }
 
     form.addEventListener("input", atualizar);
+    form.elements.nivel?.addEventListener("change", () => criador?.redesenhar());
     alvo.append(form);
     atualizar();
 
@@ -235,6 +248,8 @@ const EditorFicha = {
         inventario: form.elements.inventario.value,
         moedas: Object.fromEntries(Object.keys(MOEDAS).map((m) => [m, num(`moeda_${m}`)])),
         aparencia_e_personalidade: form.elements.aparencia_e_personalidade.value, notas: form.elements.notas.value,
+        ...(f.criacao ? { criacao: f.criacao } : {}),
+        ...(f.criacao_recursos ? { criacao_recursos: f.criacao_recursos } : {}),
       };
     }
 

@@ -331,7 +331,7 @@ Como mestrar
       },
       async consultar_ficha(i) {
         const e = ent(i.id);
-        return R.ehFicha(e) ? R.descricao(e) : e;
+        return R.ehFicha(e) ? R.descricao(e, true) : e;
       },
     };
 

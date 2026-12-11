@@ -23,6 +23,7 @@
   let privado = { orientacao: "", resumo: "", segredos: [], criaturas: {} };
   let historico = [];       // [{n, entrada, saida}]
   let livro = null;         // {nome, capitulos, indice} — só no navegador do anfitrião
+  let srd = null;           // regras do SRD 5.2 (srd52.json)
   let rodando = false, controle = null;
   const pendentes = new Map(); // id do pedido de rolagem -> {uid, resolver}
 
@@ -241,6 +242,7 @@
     if (!ficha && minha) corpo.before(el2("p", "dica", "Preencha com os dados do seu personagem (do livro, do papel ou do D&D Beyond) e salve."));
     EditorFicha.render(corpo, ficha || null, {
       editavel: possoEscrever && (minha || souDono),
+      srd,
       nomePadrao: "",
       aoErro: (t) => aviso(t, true),
       aoSalvar: async (dados) => {
@@ -252,6 +254,7 @@
       },
     });
     corpo.addEventListener("input", () => (painel.dataset.editando = "1"));
+    if (srd?.licenca) painel.append(el("p", { class: "dica licenca" }, srd.licenca));
   }
 
   function desenharCombate() {
@@ -611,6 +614,11 @@
 
   // ---------- inicialização ----------
   async function iniciar() {
+    fetch("srd52.json").then((r) => r.json()).then((d) => {
+      srd = d;
+      const pf = $("#painel-ficha");
+      if (!pf.hidden && !pf.dataset.editando) desenharFicha();
+    }).catch(() => aviso("Não consegui carregar as regras do SRD; a ficha fica no modo manual.", true));
     [db, room, user, sample] = await Promise.all(["db", "room", "user", "sample"].map((n) => claude.use(n)));
     if (!db) {
       $("#status").textContent = "Sem acesso aos dados da mesa.";

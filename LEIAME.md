@@ -171,3 +171,20 @@ Testes: `pip install -e '.[dev]'` e depois `pytest`.
 As primeiras versões deste repositório usavam o
 [AnyWorld](https://github.com/iamarxs/AnyWorld) (MIT) como base. Ele foi
 substituído por este motor; o histórico do Git guarda aquela versão.
+
+## Versão em artefato do claude.ai e regras do SRD 5.2
+
+A pasta `artefato/` é a versão da mesa que roda como página do claude.ai. A
+ficha tem um criador automático: espécie, classe, subclasse, antecedente,
+perícias, armas, armadura e magias preenchem PV, CA, salvaguardas, ataques,
+espaços de magia, recursos e características do nível.
+
+Os dados vêm do [5etools](https://github.com/5etools-mirror-3/5etools-src),
+filtrados para as entradas que ele marca como SRD 5.2 (`tools/gerar_srd.py`
+gera `artefato/srd52.json`). O resto do 5etools é texto de livros pagos e fica
+de fora, porque a mesa e este repositório são públicos.
+
+This work includes material from the System Reference Document 5.2 ("SRD 5.2")
+by Wizards of the Coast LLC, available at https://www.dndbeyond.com/srd. The
+SRD 5.2 is licensed under the Creative Commons Attribution 4.0 International
+License, available at https://creativecommons.org/licenses/by/4.0/legalcode.

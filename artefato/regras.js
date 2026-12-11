@@ -135,7 +135,7 @@ const Regras = (() => {
     return p.join("; ");
   }
 
-  function descricao(f) {
+  function descricao(f, completa = false) {
     const atr = Object.entries(ATR).map(([a, n]) => `${n} ${f.atributos[a]} (${sinal(modF(f, a))})`).join(", ");
     const per = Object.entries(PER).filter(([k]) => f.pericias_proficientes?.includes(k) || f.pericias_especialista?.includes(k))
       .map(([k, [, n]]) => `${n} ${sinal(bonusPericia(f, k))}`).join(", ");
@@ -148,7 +148,10 @@ const Regras = (() => {
       `Salvaguardas: ${salv}.`, `Perícias treinadas: ${per || "nenhuma"}.`, `Ataques: ${atq || "nenhum"}.`,
     ];
     if (cdMagia(f) != null) linhas.push(`Conjuração (${ATR[f.conjuracao.atributo]}): CD ${cdMagia(f)}, ataque ${sinal(prof(f) + modF(f, f.conjuracao.atributo))}. Magias: ${f.conjuracao.magias || "—"}`);
-    for (const [t, v] of [["Características", f.caracteristicas], ["Proficiências e idiomas", f.proficiencias_e_idiomas], ["Inventário", f.inventario], ["Personalidade", f.aparencia_e_personalidade]]) {
+    const caracteristicas = completa ? f.caracteristicas
+      : (f.caracteristicas || "").split(/\n\n+/).map((b) => b.split(":")[0].trim()).filter(Boolean).join("; ") +
+        ((f.caracteristicas || "").length ? " (texto completo: consultar_ficha)" : "");
+    for (const [t, v] of [["Características", caracteristicas], ["Proficiências e idiomas", f.proficiencias_e_idiomas], ["Inventário", f.inventario], ["Personalidade", f.aparencia_e_personalidade]]) {
       if (v) linhas.push(`${t}: ${v}`);
     }
     const moedas = Object.entries(f.moedas || {}).filter(([, v]) => v).map(([k, v]) => `${v} ${k}`).join(", ");
