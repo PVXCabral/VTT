@@ -6,15 +6,21 @@ import logging
 from time import perf_counter
 from typing import Any
 
+import anthropic
 from openai import OpenAIError, APIConnectionError, APITimeoutError
 from pydantic import BaseModel, ValidationError
 from core.config import settings
 from logic.debug_log import request_type_context
 from logic.usage import UsageTotals, counter
+from . import anthropic_provider
 from .errors import LLMResolutionError, LLMBackendUnavailableError, LLMOutputTruncatedError
 from .request_kind import RequestKind
 
 logger = logging.getLogger("logic.llm_manager")
+
+# SDK error bases whose transport/status failures may be retried or reported as an
+# unavailable backend. Both SDKs name their connection/timeout classes the same way.
+PROVIDER_ERRORS = (OpenAIError, anthropic.AnthropicError)
 
 
 async def execute(
@@ -50,7 +56,7 @@ async def execute(
                 except LLMResolutionError as exc:
                     cause = exc.__cause__
                     status = getattr(cause, "status_code", None)
-                    transient = isinstance(cause, OpenAIError) and (
+                    transient = isinstance(cause, PROVIDER_ERRORS) and (
                         status in (408, 409, 429)
                         or (status is not None and status >= 500)
                         or type(cause).__name__ in ("APIConnectionError", "APITimeoutError")
@@ -103,6 +109,16 @@ async def attempt(
         if value is not None
     }
     try:
+        if settings.llm.provider == "anthropic":
+            with request_type_context(kind):
+                result, response_text, response = await anthropic_provider.parse(
+                    self.client,
+                    messages,
+                    schema,
+                    self.budget.request_output_limit(kind),
+                    effort,
+                )
+            return result, response_text
         with request_type_context(kind):
             response = await self.client.beta.chat.completions.parse(
                 model=settings.llm.model_name,
@@ -131,8 +147,18 @@ async def attempt(
     except LLMResolutionError:
         error = "LLMResolutionError"
         raise
+    except anthropic_provider.Refused as exc:
+        error = "Refusal"
+        logger.warning("LLM %s declined by the model", kind)
+        raise LLMResolutionError("The model declined this request; no result committed.") from exc
+    except anthropic_provider.Truncated as exc:
+        error = "MaxTokens"
+        raise LLMOutputTruncatedError(
+            "Model output reached its token limit; no result committed."
+        ) from exc
     except (
         OpenAIError,
+        anthropic.AnthropicError,
         ValidationError,
         IndexError,
         AttributeError,
@@ -149,7 +175,12 @@ async def attempt(
             raise LLMOutputTruncatedError(
                 "Model output reached its token limit; no result committed."
             ) from exc
-        if isinstance(exc, APIConnectionError) and not isinstance(exc, APITimeoutError):
+        if (
+            isinstance(exc, APIConnectionError) and not isinstance(exc, APITimeoutError)
+        ) or (
+            isinstance(exc, anthropic.APIConnectionError)
+            and not isinstance(exc, anthropic.APITimeoutError)
+        ):
             raise LLMBackendUnavailableError(
                 "Could not connect to the LLM backend; no result committed."
             ) from exc
@@ -158,6 +189,8 @@ async def attempt(
         ) from exc
     finally:
         usage = getattr(response, "usage", None)
+        if settings.llm.provider == "anthropic":
+            usage = anthropic_provider.usage_counters(usage)
         timings = getattr(response, "timings", None)
         record = {
             "kind": kind,

@@ -321,7 +321,7 @@ def round_memory_prompt(
 
 def game_language_instruction() -> str:
     """Keep local narration English while allowing host-directed OpenAI game languages."""
-    if settings.llm.provider == "openai":
+    if settings.llm.provider in ("openai", "anthropic"):
         return (
             "Use the game language the scenario has been input in; "
             "Keep that language consistent across game narration and outcomes. "

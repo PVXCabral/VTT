@@ -26,3 +26,7 @@ docker/game.yaml
 docker/compose.local.yaml
 
 data/
+
+# Livros e resumos de aventura: material protegido por direitos autorais, nunca versionar.
+adventures/
+*.pdf

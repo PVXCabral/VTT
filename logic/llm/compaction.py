@@ -1,7 +1,7 @@
 """Transactional bounded conversation compaction."""
 
 import logging
-from openai import OpenAIError
+from .provider import PROVIDER_ERRORS
 from time import perf_counter
 from pydantic import BaseModel
 from core.config import settings
@@ -129,7 +129,7 @@ async def compact(self, prompt: dict[str, str], schema: type[BaseModel], kind: s
                 if fits:
                     logger.info("Context compaction deferred kind=%s reason=optional_failure", kind)
                     return
-                if isinstance(exc.__cause__, (OpenAIError, TimeoutError)):
+                if isinstance(exc.__cause__, (*PROVIDER_ERRORS, TimeoutError)):
                     raise
                 smaller = 2 * (selected // 4)
                 if smaller < 2:
@@ -222,7 +222,7 @@ async def _checkpoint(self, messages, schema, selected, kind, passes, *, repair=
             # The caller measures the complete upcoming request again before inference.
             return memory
         except LLMResolutionError as exc:
-            if isinstance(exc.__cause__, (OpenAIError, TimeoutError)):
+            if isinstance(exc.__cause__, (*PROVIDER_ERRORS, TimeoutError)):
                 raise
             if attempt or not repair:
                 raise

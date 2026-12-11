@@ -72,7 +72,7 @@ def participant_schema(
                         {"type": "string", "enum": list(names)} if names else {"type": "string"}
                     ),
                     "maxItems": len(names) if allow_hidden else 0,
-                    **({} if provider == "openai" else {"uniqueItems": True}),
+                    **({} if provider in ("openai", "anthropic") else {"uniqueItems": True}),
                 }
             ),
         )
@@ -81,7 +81,7 @@ def participant_schema(
     elif base is ContextSummary:
         fields["world_state"] = (str, Field(min_length=1))
     schema = create_model(base.__name__, __base__=base, **fields)
-    if provider == "openai":
+    if provider in ("openai", "anthropic"):
         original_model_json_schema = schema.model_json_schema
 
         @classmethod

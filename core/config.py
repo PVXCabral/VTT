@@ -29,7 +29,7 @@ class LLMConfig(BaseModel):
 
     model_config = ConfigDict(strict=True, extra="forbid")
 
-    provider: Literal["compatible", "openai"] = "compatible"
+    provider: Literal["compatible", "openai", "anthropic"] = "compatible"
     endpoint: str = Field(default="http://localhost:8033/v1", min_length=1)
     api_key: str = Field(default="sk-no-key-required", min_length=1)
     context_window_size: int = Field(default=8_192, ge=2_048)
@@ -58,7 +58,19 @@ class LLMConfig(BaseModel):
 
     @model_validator(mode="after")
     def validate_provider_parameters(self) -> "LLMConfig":
-        """Reject sampling controls not supported by the direct OpenAI API."""
+        """Reject sampling controls the selected hosted API does not accept."""
+        if self.provider == "anthropic" and any(
+            value is not None
+            for value in (
+                self.temperature,
+                self.top_p,
+                self.top_k,
+                self.min_p,
+                self.presence_penalty,
+                self.repeat_penalty,
+            )
+        ):
+            raise ValueError("sampling overrides are not supported with provider 'anthropic'")
         if self.provider == "openai" and any(
             value is not None for value in (self.top_k, self.min_p, self.repeat_penalty)
         ):
@@ -172,6 +184,10 @@ class Settings(BaseSettings):
             if not api_key:
                 raise ConfigLoadError("AD_LLM__API_KEY must be set when provider is 'openai'")
             # Keep the secret in memory only; never include it in config diagnostics/logs.
+            llm_data["api_key"] = api_key
+        elif isinstance(llm_data, dict) and llm_data.get("provider") == "anthropic" and api_key:
+            # Optional for Claude: without it the Anthropic SDK reads ANTHROPIC_API_KEY
+            # or an `ant auth login` profile.
             llm_data["api_key"] = api_key
         return cls.model_validate(merged_data)
 

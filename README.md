@@ -1,3 +1,5 @@
+> **Português:** este repositório é uma cópia do AnyWorld adaptada para usar o Claude como mestre. Veja o [LEIAME.md](LEIAME.md).
+
 # Anyworld
 
 ![Anyworld banner](static/media/AnyworldBanner.jpg)

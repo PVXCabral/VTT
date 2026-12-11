@@ -92,8 +92,10 @@ class LLMContextManager:
         self._round_started: float | None = None
         self._memory_revision = 0
 
-    def _create_client(self) -> AsyncOpenAI:
-        """Create a direct OpenAI or configured OpenAI-compatible client."""
+    def _create_client(self) -> Any:
+        """Create a direct OpenAI, OpenAI-compatible, or Anthropic client."""
+        if settings.llm.provider == "anthropic":
+            return provider.anthropic_provider.create_client()
         client_options: dict[str, Any] = {
             "api_key": settings.llm.api_key,
             "timeout": settings.llm.request_timeout_seconds,
@@ -545,7 +547,7 @@ class LLMContextManager:
             except LLMResolutionError as exc:
                 # Transport failures have already exhausted their provider retry
                 # budget. A semantic repair cannot fix an unavailable provider.
-                if isinstance(exc.__cause__, OpenAIError):
+                if isinstance(exc.__cause__, provider.PROVIDER_ERRORS):
                     raise
                 logger.warning(
                     "LLM %s output validation failed (repair=%d): %s", kind, repair, str(exc)
