@@ -175,14 +175,23 @@ substituído por este motor; o histórico do Git guarda aquela versão.
 ## Versão em artefato do claude.ai e regras do SRD 5.2
 
 A pasta `artefato/` é a versão da mesa que roda como página do claude.ai. A
-ficha tem um criador automático: espécie, classe, subclasse, antecedente,
-perícias, armas, armadura e magias preenchem PV, CA, salvaguardas, ataques,
-espaços de magia, recursos e características do nível.
+ficha é montada pelas regras de 2024: espécie (com linhagem), antecedente,
+classe, subclasse, atributos (conjunto padrão, compra de pontos ou livre),
+melhorias e talentos, perícias, especializações, estilo de luta, maestria em
+armas, invocações, metamagias, equipamento e magias calculam PV, CA,
+iniciativa, salvaguardas, perícias, ataques, espaços de magia, recursos e as
+características de cada nível.
 
-Os dados vêm do [5etools](https://github.com/5etools-mirror-3/5etools-src),
-filtrados para as entradas que ele marca como SRD 5.2 (`tools/gerar_srd.py`
-gera `artefato/srd52.json`). O resto do 5etools é texto de livros pagos e fica
-de fora, porque a mesa e este repositório são públicos.
+Os dados vêm do [5etools](https://github.com/5etools-mirror-3/5etools-src)
+(`tools/gerar_srd.py` gera `artefato/dnd2024.json`): todas as opções do Livro do
+Jogador 2024 e as de Dragonlance (Kender, Cavaleiro de Solâmnia, Mago da Alta
+Feitiçaria, Feitiçaria Lunar e os talentos de Solâmnia e da Alta Feitiçaria).
+Como a mesa e este repositório são públicos, só as entradas do SRD 5.2 trazem o
+texto das regras; as demais trazem apenas os dados mecânicos (nomes, níveis,
+proficiências, opções de atributo, círculo e escola das magias).
+
+Testes do motor de regras do artefato: `node artefato/testes/sistema.test.js`
+(também `regras.test.js` e `mestre.test.js`).
 
 This work includes material from the System Reference Document 5.2 ("SRD 5.2")
 by Wizards of the Coast LLC, available at https://www.dndbeyond.com/srd. The

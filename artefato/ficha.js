@@ -60,25 +60,13 @@ function caixa(nome, marcado, rotulo) {
   return el("label", { class: "check" }, el("input", { type: "checkbox", name: nome, checked: !!marcado }), rotulo);
 }
 
-const EditorFicha = {
+const EditorManual = {
   // ficha: objeto (ou null para nova); opcoes: {editavel, nomePadrao, aoSalvar}
   render(alvo, ficha, opcoes) {
     const f = structuredClone(ficha || fichaVazia(opcoes.nomePadrao));
     alvo.replaceChildren();
     const form = el("form", { class: "ficha", onsubmit: (e) => { e.preventDefault(); salvar(); } });
     const ro = !opcoes.editavel;
-
-    // Criador automático com as regras do SRD 5.2
-    let criador = null;
-    if (opcoes.srd && !ro && typeof Criador !== "undefined") {
-      criador = Criador.painel(f, opcoes.srd, (escolhas) => {
-        const nova = Criador.aplicar(coletar(), escolhas, opcoes.srd);
-        EditorFicha.render(alvo, nova, opcoes);
-        alvo.querySelector("form")?.dispatchEvent(new Event("input", { bubbles: true }));
-        opcoes.aoAplicar?.();
-      });
-      form.append(criador.elemento);
-    }
 
     // Identidade
     form.append(el("fieldset", {}, el("legend", {}, "Personagem"),
@@ -189,7 +177,7 @@ const EditorFicha = {
       const arquivo = el("input", { type: "file", accept: "application/json", hidden: true, onchange: async () => {
         try {
           const dados = JSON.parse(await arquivo.files[0].text());
-          EditorFicha.render(alvo, { ...fichaVazia(), ...dados }, opcoes);
+          EditorManual.render(alvo, { ...fichaVazia(), ...dados }, opcoes);
         } catch { opcoes.aoErro?.("Arquivo de ficha inválido"); }
       } });
       form.append(el("div", { class: "barra-ficha" },
@@ -204,7 +192,6 @@ const EditorFicha = {
     }
 
     form.addEventListener("input", atualizar);
-    form.elements.nivel?.addEventListener("change", () => criador?.redesenhar());
     alvo.append(form);
     atualizar();
 
@@ -288,5 +275,5 @@ const EditorFicha = {
   },
 };
 
-window.EditorFicha = EditorFicha;
+window.EditorManual = EditorManual;
 window.fichaVazia = fichaVazia;

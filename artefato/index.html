@@ -4,7 +4,7 @@
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <title>Mesa de D&amp;D</title>
-  <meta name="claude:search" content="Mesa virtual de D&amp;D 5.5 para jogar com amigos, com fichas de personagem editáveis e um mestre controlado por IA que narra a aventura do livro, pede testes e resolve combates. Os jogadores escrevem as ações dos personagens por rodada e rolam os dados pedidos pelo mestre. Visual escuro de fantasia, com narração, cartões de rolagem, grupo, combate e diário. Parecido com Roll20 ou Foundry, em versão narrativa.">
+  <meta name="claude:search" content="Mesa virtual de D&amp;D 5.5 para jogar com amigos, com fichas de personagem editáveis e um mestre controlado por IA que narra a aventura do livro, pede testes e resolve combates. O criador de ficha segue as regras de 2024. Os jogadores escrevem as ações dos personagens por rodada e rolam os dados pedidos pelo mestre. Visual escuro de fantasia, com narração, cartões de rolagem, grupo, combate e diário. Parecido com Roll20 ou Foundry, em versão narrativa.">
   <link rel="preconnect" href="https://fonts.googleapis.com">
   <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Cinzel:wght@600&family=Crimson+Pro:wght@400;600&family=Inter:wght@400;600&display=swap">
   <link rel="stylesheet" href="estilo.css">
@@ -26,6 +26,14 @@
           <p>Crie sua ficha na aba Ficha. Quando o anfitrião começar, a narração aparece aqui e cada um escreve a ação do seu personagem.</p>
         </div>
       </div>
+      <div class="rodape">
+      <aside id="grupo" class="grupo" aria-label="Grupo">
+        <div class="grupo-topo">
+          <h2>Grupo</h2>
+          <button id="grupo-min" class="secundario mini" aria-expanded="true" aria-controls="grupo-lista">recolher</button>
+        </div>
+        <div id="grupo-lista" class="grupo-lista"></div>
+      </aside>
       <div class="compositor">
         <div class="abas-compositor">
           <button data-modo="acao" class="ativo" id="modo-acao">Ação do personagem</button>
@@ -38,18 +46,17 @@
           <button id="enviar">Enviar</button>
         </div>
       </div>
+      </div>
     </section>
 
     <aside class="lateral">
       <nav class="abas">
-        <button data-aba="grupo" class="ativo">Grupo</button>
-        <button data-aba="ficha">Ficha</button>
+        <button data-aba="ficha" class="ativo">Ficha</button>
         <button data-aba="combate">Combate</button>
         <button data-aba="diario">Diário</button>
         <button data-aba="mestre" id="aba-mestre" hidden>Mestre</button>
       </nav>
-      <div id="painel-grupo" class="painel"></div>
-      <div id="painel-ficha" class="painel" hidden></div>
+      <div id="painel-ficha" class="painel"></div>
       <div id="painel-combate" class="painel" hidden></div>
       <div id="painel-diario" class="painel" hidden></div>
       <div id="painel-mestre" class="painel" hidden>
@@ -97,6 +104,7 @@
   <script src="regras.js"></script>
   <script src="ficha.js"></script>
   <script src="criador.js"></script>
+  <script src="folha.js"></script>
   <script src="livro.js"></script>
   <script src="mestre.js"></script>
   <script src="app.js"></script>

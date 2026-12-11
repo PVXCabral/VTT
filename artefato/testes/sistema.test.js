@@ -1,0 +1,79 @@
+const fs = require("fs"), vm = require("vm"), assert = require("assert");
+const ctx = { crypto: globalThis.crypto, console, structuredClone }; vm.createContext(ctx);
+for (const f of ["regras.js", "criador.js"]) vm.runInContext(fs.readFileSync(require("path").join(__dirname, "..") + "/" + f, "utf8"), ctx);
+vm.runInContext("this.C = Criador; this.R = Regras", ctx);
+const { C, R } = ctx;
+const D = JSON.parse(fs.readFileSync(require("path").join(__dirname, "..", "dnd2024.json"), "utf8"));
+const vazia = (nivel) => ({ nome: "T", nivel, atributos: {}, pericias_proficientes: [], pericias_especialista: [], salvaguardas_proficientes: [], ca: 10, pv_max: 10, pv_atual: 10, pv_temp: 0,
+  ataques: [], conjuracao: { atributo: null, espacos_max: Array(9).fill(0), espacos_usados: Array(9).fill(0), magias: "" }, recursos: [], condicoes: [], exaustao: 0, inventario: "", moedas: {}, caracteristicas: "" });
+const base = { for: 15, des: 14, con: 13, int: 12, sab: 10, car: 8 };
+function montar(classe, nivel, extra = {}) {
+  const cls = D.classes.find((c) => c.nome === classe);
+  const c = { ...C.padrao(null), especie: "Human", antecedente: "Soldier", classe, subclasse: cls.subclasses[0].nome, base: { ...base },
+    bonus: { tipo: "2+1", mais2: "for", mais1: "con", tres: [] }, pericias_classe: cls.pericias_escolha.de.slice(0, cls.pericias_escolha.quantidade), ...extra };
+  return C.aplicar(vazia(nivel), c, D);
+}
+// 1) nada quebra em nenhuma combinação
+let combos = 0;
+for (const cls of D.classes) for (let n = 1; n <= 20; n++) for (const esp of D.especies) for (const ant of D.antecedentes) {
+  const c = { ...C.padrao(null), especie: esp.nome, antecedente: ant.nome, classe: cls.nome, subclasse: cls.subclasses[n % cls.subclasses.length].nome,
+    base: { ...base }, bonus: { tipo: "2+1", mais2: ant.atributos[0], mais1: ant.atributos[1], tres: [] }, armas: ["Longsword", "Dagger"], armadura: n % 2 ? "Chain Mail" : "" };
+  const f = C.aplicar(vazia(n), c, D);
+  assert(f.pv_max > 0 && Number.isFinite(f.ca) && f.ataques.length === 3, `${cls.nome} ${n} ${esp.nome}`);
+  assert(f.caracteristicas_lista.length > 0);
+  for (const r of f.recursos) assert(Number.isFinite(r.maximo) && r.maximo > 0, `${cls.nome} ${n} recurso ${r.nome}=${r.maximo}`);
+  const nomes = f.caracteristicas_lista.map((x) => x.nome + "|" + x.origem);
+  assert.equal(new Set(nomes).size, nomes.length, `características repetidas: ${cls.nome} ${n}`);
+  R.descricao(f); combos++;
+}
+console.log("combinações sem erro:", combos);
+// 2) valores conhecidos das regras de 2024
+const eq = (a, b, msg) => assert.deepEqual(JSON.parse(JSON.stringify(a)), b, msg);
+let f = montar("Fighter", 1); assert.equal(f.pv_max, 10 + 2, "Guerreiro 1: d10 + CON (13+1 = 14, +2)");
+f = montar("Wizard", 5); eq(f.conjuracao.espacos_max.slice(0, 3), [4, 3, 2], "Mago 5 espaços");
+f = montar("Paladin", 1); eq(f.conjuracao.espacos_max.slice(0, 2), [2, 0], "Paladino 1 já conjura (2024)");
+f = montar("Paladin", 5); eq(f.conjuracao.espacos_max.slice(0, 2), [4, 2], "Paladino 5");
+f = montar("Ranger", 2); eq(f.conjuracao.espacos_max.slice(0, 1), [2], "Patrulheiro 2");
+f = montar("Warlock", 5); eq(f.conjuracao.espacos_max.slice(0, 3), [0, 0, 2], "Bruxo 5: 2 espaços de 3º");
+f = montar("Warlock", 1); eq(f.conjuracao.espacos_max.slice(0, 1), [1], "Bruxo 1: 1 espaço");
+f = montar("Barbarian", 1); assert.equal(f.ca, 10 + 2 + 2, "Bárbaro: 10+DES+CON"); assert(f.recursos.find((r) => r.nome === "Fúria").maximo === 2);
+f = montar("Monk", 2); assert(f.recursos.find((r) => r.nome === "Pontos de Foco").maximo === 2); assert.equal(f.ataques[0].dano, "1d6");
+f = montar("Rogue", 5); assert(f.valores_da_classe.includes("Sneak Attack: 3d6"), f.valores_da_classe.join());
+f = montar("Fighter", 2); assert(f.recursos.some((r) => r.nome === "Surto de Ação" && r.maximo === 1)); assert(f.recursos.some((r) => r.nome === "Retomar o Fôlego" && r.maximo === 2));
+f = montar("Cleric", 2); assert(f.recursos.some((r) => r.nome === "Canalizar Divindade" && r.maximo === 2));
+// contagens de escolhas
+const ct = (cl, n) => C.contagens(D.classes.find((c) => c.nome === cl), n, D);
+eq([ct("Rogue", 1).especialidades, ct("Rogue", 6).especialidades], [2, 4], "Ladino: Expertise 1 e 6");
+eq([ct("Bard", 2).especialidades, ct("Bard", 9).especialidades], [2, 4], "Bardo: Expertise 2 e 9");
+eq([ct("Sorcerer", 2).metamagias, ct("Sorcerer", 10).metamagias, ct("Sorcerer", 17).metamagias], [2, 4, 6], "Metamagia");
+eq([ct("Warlock", 1).invocacoes, ct("Warlock", 2).invocacoes, ct("Warlock", 5).invocacoes], [1, 3, 5], "Invocações");
+eq(ct("Fighter", 6).melhorias.map((m) => m.nivel), [4, 6], "Guerreiro: ASI 4 e 6");
+eq(ct("Rogue", 10).melhorias.map((m) => m.nivel), [4, 8, 10], "Ladino: ASI 4, 8, 10");
+eq(ct("Wizard", 20).melhorias.map((m) => [m.nivel, m.epico]), [[4, false], [8, false], [12, false], [16, false], [19, true]], "Dádiva épica no 19");
+eq([ct("Fighter", 1).maestrias, ct("Barbarian", 4).maestrias], [3, 3], "Maestria em armas");
+eq([ct("Wizard", 1).truques, ct("Wizard", 1).preparadas, ct("Wizard", 5).preparadas], [3, 4, 9], "Mago: truques e preparadas");
+assert(ct("Fighter", 1).estilo && !ct("Paladin", 1).estilo && ct("Paladin", 2).estilo, "Estilo de luta");
+// melhorias e talentos
+f = montar("Fighter", 4, { melhorias: [{ tipo: "+2", a: "for" }] }); assert.equal(f.atributos.for, 19, "15+2 do antecedente+2 da melhoria");
+f = montar("Fighter", 4, { melhorias: [{ tipo: "talento", talento: "Tough", a: "con" }] }); assert.equal(f.pv_max, montar("Fighter", 4).pv_max + 8, "Tough: +2 PV por nível");
+f = montar("Fighter", 1, { estilo_de_luta: "Defense", armadura: "Chain Mail" }); assert.equal(f.ca, 17, "Cota de malha 16 + Defesa 1");
+f = montar("Fighter", 1, { estilo_de_luta: "Archery", armas: ["Longbow"] }); assert.equal(f.ataques[1].bonus_extra, 2, "Arquearia +2");
+f = montar("Fighter", 1, { especie: "Human", talento_extra: "Alert" }); assert.equal(f.bonus_iniciativa_extra, 2, "Alerta: +proficiência na iniciativa");
+// espécies
+f = montar("Fighter", 1, { especie: "Elf", linhagem: "Wood Elf", pericias_especie: ["percepcao"] }); assert.equal(f.deslocamento, "10,5 m"); assert(f.pericias_proficientes.includes("percepcao"));
+f = montar("Fighter", 3, { especie: "Dwarf" }); assert.equal(f.pv_max, montar("Fighter", 3).pv_max + 3, "Robustez anã");
+f = montar("Fighter", 1, { especie: "Goliath" }); assert.equal(f.deslocamento, "10,5 m", "Golias 35 pés");
+// magias só da lista da classe e até o círculo permitido
+f = montar("Wizard", 1, { magias: ["Fire Bolt", "Magic Missile", "Fireball", "Cure Wounds"] });
+assert.equal(f.conjuracao.magias, "Truques: Fire Bolt\n1º círculo: Magic Missile");
+// Dragonlance
+assert(D.especies.some((e) => e.nome === "Kender") && D.antecedentes.some((b) => b.nome === "Knight of Solamnia"));
+assert(D.classes.find((c) => c.nome === "Sorcerer").subclasses.some((s) => s.nome === "Lunar Sorcery"));
+f = montar("Sorcerer", 3, { especie: "Kender", antecedente: "Mage of High Sorcery", subclasse: "Lunar Sorcery", bonus: { tipo: "1+1+1", tres: ["car", "con", "des"] } });
+assert.equal(f.atributos.car, 9); assert(f.caracteristicas_lista.some((x) => x.nome === "Initiate of High Sorcery"));
+console.log("valores das regras: ok");
+// dados de vida acompanham o nível
+let g = C.aplicar({ ...vazia(1), dados_de_vida_restantes: 1 }, { ...C.padrao(null), especie: "Human" }, D);
+g.nivel = 3; g = C.aplicar(g, { ...C.padrao(g), classe: "Sorcerer" }, D); assert.equal(g.dados_de_vida_restantes, 3, "nível 3 → 3 dados");
+g.dados_de_vida_restantes = 1; g.nivel = 5; g = C.aplicar(g, g.criacao, D); assert.equal(g.dados_de_vida_restantes, 3, "gastou 2, subiu 2 níveis");
+console.log("dados de vida: ok");

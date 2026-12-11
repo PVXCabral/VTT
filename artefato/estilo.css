@@ -67,6 +67,22 @@ label > input, label > select, label > textarea { margin-top: .2em; color: var(-
 .acoes-topo { display: flex; gap: .6em; align-items: center; }
 .codigo { font-family: ui-monospace, monospace; letter-spacing: .15em; color: var(--ouro); }
 .principal { grid-area: principal; display: flex; flex-direction: column; min-height: 0; }
+.rodape { display: grid; grid-template-columns: minmax(200px, 290px) minmax(0, 1fr); border-top: 1px solid var(--borda); background: var(--papel); }
+.rodape .compositor { border-top: 0; }
+.grupo { border-right: 1px solid var(--borda); padding: .5em .7em; max-height: 34vh; display: flex; flex-direction: column; min-height: 0; }
+.grupo-topo { display: flex; justify-content: space-between; align-items: center; gap: .5em; }
+.grupo-topo h2 { font-size: 1em; margin: 0; }
+.grupo-lista { overflow-y: auto; display: grid; gap: .45em; margin-top: .4em; min-height: 0; }
+.grupo.recolhido .grupo-lista { display: none; }
+.membro { background: var(--papel-2); border-radius: 6px; padding: .35em .5em; display: grid; gap: .25em; }
+.membro.fora { opacity: .6; }
+.membro input { padding: .25em .4em; }
+.pessoa-nome { display: inline-flex; align-items: center; gap: .4em; font-size: .9em; font-weight: 600; }
+.ponto { width: 8px; height: 8px; border-radius: 50%; background: var(--apagado); flex: none; }
+.ponto.vivo { background: var(--sucesso); }
+.membro-pv { display: grid; grid-template-columns: minmax(0, 1fr) auto auto; align-items: center; gap: .4em; font-size: .85em; }
+.membro-pv .pv { margin: 0; }
+@media (max-width: 900px) { .rodape { grid-template-columns: 1fr; } .grupo { border-right: 0; border-bottom: 1px solid var(--borda); max-height: 30vh; } }
 .feed { flex: 1; overflow-y: auto; padding: 1.2em 1.5em; display: flex; flex-direction: column; gap: .6em; }
 .compositor { border-top: 1px solid var(--borda); padding: .8em 1.2em; background: var(--papel); }
 .abas-compositor { display: flex; gap: .3em; margin-bottom: .4em; }
@@ -147,3 +163,32 @@ dialog::backdrop { background: rgb(0 0 0 / .6); }
 .criador details { margin: .3em 0; }
 .criador summary { cursor: pointer; color: var(--azul); padding: .3em 0; }
 .licenca { font-size: 13px; margin-top: 1.5em; }
+
+/* Ficha: montar, em jogo, folha */
+.ficha-topo { display: grid; grid-template-columns: minmax(0, 2fr) minmax(0, .8fr) auto; gap: .5em; align-items: end; margin-bottom: .6em; }
+.ficha-topo label { margin: 0; }
+.modos { display: flex; gap: .3em; flex-wrap: wrap; }
+.modos button { min-height: 36px; padding: .3em .7em; }
+.secao { border: 1px solid var(--borda); border-radius: var(--raio); margin-bottom: .7em; background: var(--papel); }
+.secao > summary { cursor: pointer; padding: .6em .8em; font-family: Cinzel, Georgia, serif; font-size: 1.05em; color: var(--texto); }
+.secao > div { padding: 0 .8em .8em; }
+.bloco { border-top: 1px dashed var(--borda); padding-top: .5em; margin-top: .6em; }
+.bloco h4 { margin: .2em 0 .4em; font-family: Cinzel, Georgia, serif; font-size: .95em; color: var(--azul); }
+.bloco details summary, .item-regra summary { cursor: pointer; color: var(--azul); padding: .25em 0; }
+.atr-tabela { display: grid; grid-template-columns: minmax(0, 1.6fr) minmax(0, 1fr) 2.5em 2.5em; gap: .25em .5em; align-items: center; margin: .4em 0; }
+.atr-tabela b { text-align: center; }
+.nome-atr { font-size: .92em; }
+.estats { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: .4em; margin: .4em 0; }
+.estat { background: var(--papel-2); border-radius: 6px; padding: .35em .5em; display: grid; }
+.estat b { font-size: 1.15em; }
+.atrs { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: .4em; }
+.atr { background: var(--papel-2); border-radius: 6px; padding: .35em; display: grid; text-align: center; }
+.atr b { font-size: 1.3em; color: var(--ouro); }
+.pericias { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: .1em .8em; font-size: .92em; }
+.per { display: flex; justify-content: space-between; gap: .4em; color: var(--apagado); }
+.per.treinada { color: var(--texto); }
+.lista-ataques { display: grid; gap: .3em; }
+.ataque-linha { display: grid; gap: .1em; background: var(--papel-2); border-radius: 6px; padding: .35em .5em; }
+.item-regra { border-bottom: 1px solid var(--borda); }
+.texto-regra { white-space: pre-wrap; font-size: .92em; margin: .2em 0 .6em; }
+.ok { color: var(--sucesso); } .nok { color: var(--falha); }

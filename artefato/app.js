@@ -23,7 +23,7 @@
   let privado = { orientacao: "", resumo: "", segredos: [], criaturas: {} };
   let historico = [];       // [{n, entrada, saida}]
   let livro = null;         // {nome, capitulos, indice} — só no navegador do anfitrião
-  let srd = null;           // regras do SRD 5.2 (srd52.json)
+  let srd = null;           // regras de D&D 2024 (dnd2024.json)
   let rodando = false, controle = null;
   const pendentes = new Map(); // id do pedido de rolagem -> {uid, resolver}
 
@@ -181,48 +181,36 @@
     } catch (e) { aviso("Não consegui salvar o nome: " + (e.message || e.code), true); }
   }
 
-  function desenharNaMesa(p) {
-    // Quem está com a mesa aberta agora, com o nome do personagem de cada um.
-    const uids = [...online];
-    if (eu && !uids.includes(eu)) uids.unshift(eu);
-    p.append(el2("h3", null, "Na mesa agora"));
-    if (!uids.length) return p.append(el2("p", "dica", "Ninguém conectado."));
-    const lista = el2("div", "na-mesa");
-    for (const uid of uids) {
-      const podeEditar = possoEscrever && (uid === eu || souDono);
-      const id = `pers-${uid}`;
-      const campo = el("input", { id, value: fichas[uid]?.nome || "", maxlength: 60, placeholder: podeEditar ? "Nome do personagem" : "(sem personagem)", disabled: !podeEditar });
-      campo.addEventListener("change", () => renomearPersonagem(uid, campo.value));
-      campo.addEventListener("keydown", (e) => { if (e.key === "Enter") campo.blur(); });
-      lista.append(el2("div", "pessoa",
-        el("label", { for: id }, el2("span", "nome", uid === eu ? `${nomeDe(uid)} (você)` : nomeDe(uid)), el2("span", "tag vivo", "online")),
-        campo));
-    }
-    p.append(lista);
-  }
-
+  // Painel do grupo, fixo no canto inferior esquerdo: quem está na mesa, com o
+  // nome do personagem (editável por quem é dono e pelo anfitrião), PV e CA.
   function desenharGrupo() {
-    const p = $("#painel-grupo");
+    const p = $("#grupo-lista");
     // Não redesenha enquanto alguém digita o nome de um personagem.
     if (p.contains(document.activeElement) && document.activeElement.tagName === "INPUT") return;
     p.replaceChildren();
-    desenharNaMesa(p);
-    p.append(el("h3", { style: "margin-top:1em" }, "Personagens"));
-    const lista = personagens();
-    if (!lista.length) p.append(el2("p", "dica", "Ninguém criou ficha ainda."));
-    for (const { uid, ficha: f } of lista) {
-      const fr = Math.max(0, Math.min(1, f.pv_atual / f.pv_max));
-      const tags = [
-        el2("span", "tag" + (online.has(uid) ? " vivo" : ""), online.has(uid) ? "online" : "offline"),
-        estado.fase === "jogo" && acoes[uid]?.rodada === estado.rodada ? el2("span", "tag feito", "ação enviada") : null,
-      ];
-      p.append(el2("div", "pj",
-        el("div", { class: "linha" }, el2("span", "nome", f.nome), el2("span", null, ...tags)),
-        el2("div", "dica", `${f.especie} ${f.classe} ${f.nivel} · ${nomeDe(uid)}`),
-        el("div", { class: "pv" + (fr <= 0.3 ? " baixo" : "") }, el("div", { style: `width:${fr * 100}%` })),
-        el("div", { class: "linha" }, el2("span", null, `PV ${f.pv_atual}/${f.pv_max}${f.pv_temp ? ` (+${f.pv_temp})` : ""} · CA ${f.ca}`),
-          el("button", { class: "secundario mini", onclick: () => { fichaAberta = uid; trocarAba("ficha"); } }, "ficha")),
-        f.condicoes.length || f.exaustao ? el2("div", "dica", [...f.condicoes, f.exaustao ? `exaustão ${f.exaustao}` : null].filter(Boolean).join(", ")) : null,
+    const uids = [...new Set([...(eu ? [eu] : []), ...online, ...Object.keys(fichas)])];
+    if (!uids.length) return p.append(el2("p", "dica", "Ninguém na mesa ainda."));
+    uids.sort((a, b) => (b === eu) - (a === eu) || online.has(b) - online.has(a));
+    for (const uid of uids) {
+      const f = fichas[uid];
+      const podeEditar = possoEscrever && (uid === eu || souDono);
+      const id = `pers-${uid}`;
+      const campo = el("input", { id, value: f?.nome || "", maxlength: 60, placeholder: podeEditar ? "Nome do personagem" : "(sem personagem)", disabled: !podeEditar, "aria-label": `Personagem de ${nomeDe(uid)}` });
+      campo.addEventListener("change", () => renomearPersonagem(uid, campo.value));
+      campo.addEventListener("keydown", (e) => { if (e.key === "Enter") campo.blur(); });
+      const fr = f ? Math.max(0, Math.min(1, f.pv_atual / f.pv_max)) : 0;
+      const acaoFeita = estado.fase === "jogo" && acoes[uid]?.rodada === estado.rodada;
+      p.append(el("div", { class: "membro" + (online.has(uid) ? "" : " fora") },
+        el("div", { class: "linha" },
+          el("span", { class: "pessoa-nome" }, el("span", { class: "ponto" + (online.has(uid) ? " vivo" : ""), title: online.has(uid) ? "online" : "offline" }),
+            uid === eu ? `${nomeDe(uid)} (você)` : nomeDe(uid)),
+          acaoFeita ? el2("span", "tag feito", "agiu") : null),
+        campo,
+        f ? el("div", { class: "membro-pv" },
+          el("div", { class: "pv" + (fr <= 0.3 ? " baixo" : "") }, el("div", { style: `width:${fr * 100}%` })),
+          el("span", {}, `${f.pv_atual}/${f.pv_max} · CA ${f.ca}`),
+          el("button", { class: "secundario mini", onclick: () => { fichaAberta = uid; trocarAba("ficha"); } }, "ficha")) : null,
+        f && (f.condicoes.length || f.exaustao) ? el2("div", "dica", [...f.condicoes, f.exaustao ? `exaustão ${f.exaustao}` : null].filter(Boolean).join(", ")) : null,
       ));
     }
   }
@@ -239,22 +227,24 @@
         minha ? null : el("button", { class: "secundario mini", onclick: () => { fichaAberta = null; desenharFicha(); } }, "voltar à minha")),
       corpo);
     if (!eu) return corpo.append(el2("p", "dica", "Entre na sua conta do Claude para criar uma ficha."));
-    if (!ficha && minha) corpo.before(el2("p", "dica", "Preencha com os dados do seu personagem (do livro, do papel ou do D&D Beyond) e salve."));
+    if (!ficha && minha) corpo.before(el2("p", "dica", "Monte seu personagem pelas regras abaixo e clique em Salvar ficha."));
     EditorFicha.render(corpo, ficha || null, {
       editavel: possoEscrever && (minha || souDono),
-      srd,
+      dados: srd,
       nomePadrao: "",
       aoErro: (t) => aviso(t, true),
+      aoAviso: (t) => aviso(t),
+      aoEditar: () => (painel.dataset.editando = "1"),
       aoSalvar: async (dados) => {
         try {
           await gravar(`fichas/${alvo}`, sanearFicha(dados));
           delete painel.dataset.editando;
           aviso("Ficha salva.");
+          desenharFicha();
         } catch (e) { aviso("Não consegui salvar a ficha: " + (e.message || e.code), true); }
       },
     });
     corpo.addEventListener("input", () => (painel.dataset.editando = "1"));
-    if (srd?.licenca) painel.append(el("p", { class: "dica licenca" }, srd.licenca));
   }
 
   function desenharCombate() {
@@ -614,7 +604,7 @@
 
   // ---------- inicialização ----------
   async function iniciar() {
-    fetch("srd52.json").then((r) => r.json()).then((d) => {
+    fetch("dnd2024.json").then((r) => r.json()).then((d) => {
       srd = d;
       const pf = $("#painel-ficha");
       if (!pf.hidden && !pf.dataset.editando) desenharFicha();
@@ -685,7 +675,13 @@
       room.on("fim", (m) => { if (!m.sameTab) fimNarracao(); fecharPedido(); });
     }
     desenhar();
-    if (!fichas[eu] && eu) trocarAba("ficha");
+    trocarAba("ficha");
+    $("#grupo-min").addEventListener("click", () => {
+      const g = $("#grupo");
+      const recolhido = g.classList.toggle("recolhido");
+      $("#grupo-min").textContent = recolhido ? "abrir" : "recolher";
+      $("#grupo-min").setAttribute("aria-expanded", String(!recolhido));
+    });
   }
 
   async function resolverNomes(uids) {
