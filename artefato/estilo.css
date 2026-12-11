@@ -139,3 +139,6 @@ dialog::backdrop { background: rgb(0 0 0 / .6); }
 .check-linha { display: flex; gap: .5em; align-items: center; margin: .4em 0; }
 .check-linha input { width: auto; }
 @media (prefers-reduced-motion: reduce) { .ev.narracao.ao-vivo::after { animation: none; } .aviso { transition: none; } }
+.na-mesa { display: grid; gap: .5em; margin-bottom: .5em; }
+.pessoa label { display: flex; justify-content: space-between; gap: .5em; margin: 0 0 .2em; color: var(--texto); }
+.pessoa .nome { font-weight: 600; }

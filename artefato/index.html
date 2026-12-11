@@ -4,7 +4,7 @@
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <title>Mesa de D&amp;D</title>
-  <meta name="claude:search" content="Mesa virtual de D&amp;D 5.5 para jogar com amigos, com fichas de personagem editáveis e um mestre controlado por IA que narra, pede testes e resolve combates. Os jogadores escrevem as ações dos personagens por rodada e rolam os dados pedidos pelo mestre. Visual escuro de fantasia, com narração, cartões de rolagem, grupo, combate e diário. Parecido com Roll20 ou Foundry, em versão narrativa.">
+  <meta name="claude:search" content="Mesa virtual de D&amp;D 5.5 para jogar com amigos, com fichas de personagem editáveis e um mestre controlado por IA que narra a aventura do livro, pede testes e resolve combates. Os jogadores escrevem as ações dos personagens por rodada e rolam os dados pedidos pelo mestre. Visual escuro de fantasia, com narração, cartões de rolagem, grupo, combate e diário. Parecido com Roll20 ou Foundry, em versão narrativa.">
   <link rel="preconnect" href="https://fonts.googleapis.com">
   <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Cinzel:wght@600&family=Crimson+Pro:wght@400;600&family=Inter:wght@400;600&display=swap">
   <link rel="stylesheet" href="estilo.css">
@@ -58,6 +58,13 @@
         <label>Cenário (os jogadores leem) <textarea id="m-cenario" rows="5" maxlength="12000"></textarea></label>
         <label>Orientação privada (só o mestre IA lê) <textarea id="m-orientacao" rows="8" maxlength="20000"></textarea></label>
         <button id="m-salvar" class="secundario">Salvar preparação</button>
+        <h3 style="margin-top:1em">Livro da aventura</h3>
+        <p class="dica">O PDF é lido no seu navegador e o texto fica só na sua área privada da mesa: os jogadores não recebem o livro. O mestre pesquisa nele durante o jogo.</p>
+        <label>Carregar PDF do livro <input type="file" id="m-livro" accept="application/pdf"></label>
+        <p id="m-livro-status" class="dica"></p>
+        <label>Capítulo atual <select id="m-capitulo"><option value="">(carregue o livro)</option></select></label>
+        <button id="m-preparar" class="secundario" disabled>Preparar este capítulo com o Claude</button>
+        <p class="dica">Preenche o cenário e a orientação acima a partir do texto do capítulo. Revise e clique em Salvar preparação.</p>
         <h3 style="margin-top:1em">Conduzir</h3>
         <label>Modelo do mestre
           <select id="m-modelo">
@@ -89,6 +96,7 @@
 
   <script src="regras.js"></script>
   <script src="ficha.js"></script>
+  <script src="livro.js"></script>
   <script src="mestre.js"></script>
   <script src="app.js"></script>
 </body>

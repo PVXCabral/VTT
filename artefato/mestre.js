@@ -14,6 +14,7 @@ Como a mesa funciona
 - Peça teste só quando o resultado for incerto e a falha tiver consequência. CDs: 5 muito fácil, 10 fácil, 15 média, 20 difícil, 25 muito difícil.
 - Magia com espaço: alterar com recurso espaco_N antes do efeito. Habilidades limitadas também gastam recurso. Se a ferramenta disser que não há, a ação não acontece como planejada.
 - Combate: criar_criaturas com as estatísticas da aventura, combate (iniciar), resolva os personagens e os inimigos com atacar e pedir_teste, e combate (encerrar) no fim. Personagem com 0 PV faz salvaguarda_morte no turno dele (ferramenta alterar).
+- Quando houver um livro de aventura, siga a história dele: use consultar_livro para ler o capítulo atual, locais, NPCs, encontros e tesouros antes de narrar cenas novas, e mantenha nomes e fatos do livro. Este livro quase não traz as fichas de estatística das criaturas; quando não estiverem lá, use as estatísticas oficiais que você conhece da criatura.
 - Itens, ouro, condições e descansos passam pela ferramenta alterar, para a ficha ficar certa. Registre fatos importantes com anotar (secreta=true para o que os jogadores não sabem).
 
 Como mestrar
@@ -74,6 +75,9 @@ Como mestrar
     ["anotar", "Registra um fato no diário da campanha. secreta=true só o mestre lê.", {
       texto: { type: "string" }, secreta: { type: "boolean" },
     }, ["texto"]],
+    ["consultar_livro", "Pesquisa no texto do livro da aventura (por nomes de NPCs, locais, criaturas, eventos). Devolve até dois trechos com o número da página.", {
+      consulta: { type: "string", description: "Palavras-chave, de preferência em inglês como no livro. Ex.: Vogler, Fewmaster Gholcag" },
+    }, ["consulta"]],
     ["consultar_ficha", "Ficha completa de um personagem (características, magias, inventário) ou de uma criatura.", {
       id: { type: "string" },
     }, ["id"]],
@@ -85,6 +89,11 @@ Como mestrar
     const fichas = m.personagens().map((p) => `[${p.id}] (jogador ${p.jogador})\n${R.descricao(p.ficha)}`).join("\n\n");
     const partes = [INSTRUCOES, `Aventura: ${m.estado.titulo || "—"}`, `Cenário (os jogadores leram):\n${m.estado.cenario || "—"}`];
     if (m.privado.orientacao) partes.push(`Orientação privada do anfitrião (só você vê; siga sem revelar):\n${m.privado.orientacao}`);
+    if (m.livro) {
+      const cap = m.livro.capitulos.find((c) => String(c.n) === String(m.privado.capitulo));
+      partes.push(`Livro da aventura carregado (${m.livro.nome}), pesquisável com consultar_livro.` +
+        (cap ? ` Capítulo atual: ${cap.n} — ${cap.titulo} (páginas ${cap.ini + 1} a ${cap.fim + 1}).` : ""));
+    }
     if (m.privado.resumo) partes.push(`Resumo da campanha até aqui:\n${m.privado.resumo}`);
     const segredos = (m.privado.segredos || []).map((s) => `- ${s}`).join("\n");
     if (segredos) partes.push(`Suas anotações secretas:\n${segredos}`);
@@ -316,13 +325,17 @@ Como mestrar
         }
         return { ok: true };
       },
+      async consultar_livro(i) {
+        if (!m.livro) throw new R.ErroRegra("nenhum livro carregado");
+        return Livro.buscar(m.livro.indice, str(i.consulta));
+      },
       async consultar_ficha(i) {
         const e = ent(i.id);
         return R.ehFicha(e) ? R.descricao(e) : e;
       },
     };
 
-    return FERRAMENTAS.map(([name, description, properties, required]) => ({
+    return FERRAMENTAS.filter(([name]) => name !== "consultar_livro" || m.livro).map(([name, description, properties, required]) => ({
       name, description, inputSchema: { type: "object", properties, required },
       async execute(input) {
         try {
@@ -362,5 +375,20 @@ Como mestrar
     return { resumo: text.trim().slice(0, 8000), removidas: velhas.length };
   }
 
-  return { rodada, resumir, lerAtaque, FERRAMENTAS, INSTRUCOES };
+  // Prepara cenário público e orientação privada a partir do texto de um capítulo.
+  async function prepararCapitulo(m, cap, texto, modelo) {
+    const anteriores = m.privado.resumo ? `Resumo da campanha até aqui:\n${m.privado.resumo}\n\n` : "";
+    return m.sampleJson(
+      `Você prepara material para um mestre de D&D controlado por IA, numa mesa com fichas e regras de D&D 5.5. ` +
+      `Ele recebe um CENÁRIO PÚBLICO que os jogadores leem e uma ORIENTAÇÃO PRIVADA que só ele lê, e pode pesquisar o livro durante o jogo.\n\n` +
+      `Escreva em português do Brasil, a partir do capítulo abaixo (em inglês), um objeto JSON com:\n` +
+      `- "cenario_publico": a situação inicial do capítulo como os personagens a vivem: onde estão, o que sabem, o que está em jogo. Sem spoilers (nada de segredos, traições ou do que acontece depois). Segunda pessoa do plural ("vocês"). Entre 800 e 2500 caracteres.\n` +
+      `- "orientacao_privada": o roteiro do mestre: objetivo do capítulo; cenas em ordem; NPCs (nome, motivação, como agem); segredos e quando revelar; encontros com o nome exato das criaturas no livro e quantas; testes importantes com CD; pistas; recompensas; como termina e leva ao próximo. Tópicos curtos. No máximo 8000 caracteres.\n` +
+      `Mantenha os nomes próprios do original e não copie trechos longos do livro.\n\n${anteriores}` +
+      `Capítulo ${cap.n}: ${cap.titulo}\n<texto_do_capitulo>\n${texto}\n</texto_do_capitulo>`,
+      { modelTier: modelo === "quick" ? "default" : modelo, cache: false },
+    );
+  }
+
+  return { rodada, resumir, prepararCapitulo, lerAtaque, FERRAMENTAS, INSTRUCOES };
 })();

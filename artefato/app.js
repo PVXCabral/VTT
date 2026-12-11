@@ -22,6 +22,7 @@
   // Só do anfitrião:
   let privado = { orientacao: "", resumo: "", segredos: [], criaturas: {} };
   let historico = [];       // [{n, entrada, saida}]
+  let livro = null;         // {nome, capitulos, indice} — só no navegador do anfitrião
   let rodando = false, controle = null;
   const pendentes = new Map(); // id do pedido de rolagem -> {uid, resolver}
 
@@ -170,9 +171,42 @@
     if (!pf.hidden && !pf.dataset.editando) desenharFicha();
   }
 
+  async function renomearPersonagem(uid, nome) {
+    nome = nome.trim().slice(0, 60);
+    if (!nome || fichas[uid]?.nome === nome) return;
+    try {
+      await gravar(`fichas/${uid}`, sanearFicha({ ...(fichas[uid] || fichaVazia("")), nome }));
+      aviso("Nome do personagem salvo.");
+    } catch (e) { aviso("Não consegui salvar o nome: " + (e.message || e.code), true); }
+  }
+
+  function desenharNaMesa(p) {
+    // Quem está com a mesa aberta agora, com o nome do personagem de cada um.
+    const uids = [...online];
+    if (eu && !uids.includes(eu)) uids.unshift(eu);
+    p.append(el2("h3", null, "Na mesa agora"));
+    if (!uids.length) return p.append(el2("p", "dica", "Ninguém conectado."));
+    const lista = el2("div", "na-mesa");
+    for (const uid of uids) {
+      const podeEditar = possoEscrever && (uid === eu || souDono);
+      const id = `pers-${uid}`;
+      const campo = el("input", { id, value: fichas[uid]?.nome || "", maxlength: 60, placeholder: podeEditar ? "Nome do personagem" : "(sem personagem)", disabled: !podeEditar });
+      campo.addEventListener("change", () => renomearPersonagem(uid, campo.value));
+      campo.addEventListener("keydown", (e) => { if (e.key === "Enter") campo.blur(); });
+      lista.append(el2("div", "pessoa",
+        el("label", { for: id }, el2("span", "nome", uid === eu ? `${nomeDe(uid)} (você)` : nomeDe(uid)), el2("span", "tag vivo", "online")),
+        campo));
+    }
+    p.append(lista);
+  }
+
   function desenharGrupo() {
     const p = $("#painel-grupo");
+    // Não redesenha enquanto alguém digita o nome de um personagem.
+    if (p.contains(document.activeElement) && document.activeElement.tagName === "INPUT") return;
     p.replaceChildren();
+    desenharNaMesa(p);
+    p.append(el("h3", { style: "margin-top:1em" }, "Personagens"));
     const lista = personagens();
     if (!lista.length) p.append(el2("p", "dica", "Ninguém criou ficha ainda."));
     for (const { uid, ficha: f } of lista) {
@@ -251,6 +285,7 @@
       const c = document.getElementById(id);
       if (document.activeElement !== c && !c.dataset.editado) c.value = v || "";
     }
+    desenharLivro();
     $("#m-resumo").textContent = privado.resumo || "Ainda vazio. Depois de algumas rodadas, o mestre resume o começo da campanha aqui.";
   }
 
@@ -347,6 +382,8 @@
       });
     },
     sample: (...a) => sample(...a),
+    sampleJson: (...a) => sample.json(...a),
+    get livro() { return livro; },
   };
 
   async function conduzir(abertura) {
@@ -429,6 +466,93 @@
     const presentes = Object.keys(fichas).filter((u) => online.has(u) || !room);
     if (presentes.length && presentes.every((u) => acoes[u]?.rodada === estado.rodada)) conduzir(false);
   }
+
+  // ---------- livro da aventura (anfitrião) ----------
+  const livroCol = () => `data/users/${eu}/lists/livro`;
+
+  function desenharLivro() {
+    const sel = $("#m-capitulo");
+    const atual = String(privado.capitulo ?? "");
+    sel.replaceChildren(new Option(livro ? "(escolha)" : "(carregue o livro)", ""),
+      ...(livro?.capitulos || []).map((c) => new Option(`${c.n === 99 ? "" : c.n + ". "}${c.titulo} (p. ${c.ini + 1}–${c.fim + 1})`, String(c.n))));
+    sel.value = atual;
+    $("#m-preparar").disabled = !livro || !sample || !sel.value || rodando;
+    if (livro && !$("#m-livro-status").dataset.ocupado) $("#m-livro-status").textContent = `${livro.nome}: ${livro.total} páginas carregadas.`;
+  }
+
+  async function carregarLivroSalvo() {
+    try {
+      const snap = await db.collection(livroCol()).get();
+      const docs = Object.fromEntries(snap.docs.map((d) => [d.id, d.data()]));
+      if (!docs.indice) return;
+      const paginas = [];
+      for (let b = 0; docs["b" + String(b).padStart(3, "0")]; b++) paginas.push(...docs["b" + String(b).padStart(3, "0")].paginas);
+      livro = { nome: docs.indice.nome, total: paginas.length, capitulos: docs.indice.capitulos, indice: Livro.indice(paginas), paginas };
+    } catch { livro = null; }
+    desenharLivro();
+  }
+
+  $("#m-livro").addEventListener("change", async (e) => {
+    const arquivo = e.target.files?.[0];
+    if (!arquivo) return;
+    const status = $("#m-livro-status");
+    status.dataset.ocupado = "1";
+    try {
+      status.textContent = "Lendo o PDF…";
+      const paginas = await Livro.extrair(new Uint8Array(await arquivo.arrayBuffer()), (i, n) => (status.textContent = `Lendo página ${i} de ${n}…`));
+      if (paginas.join("").trim().length < 1000) throw new Error("o PDF não tem texto selecionável (é só imagem)");
+      const capitulos = Livro.capitulos(paginas);
+      const blocos = Math.ceil(paginas.length / 10);
+      for (let b = 0; b < blocos; b++) {
+        status.textContent = `Guardando o livro na sua área privada… ${b + 1}/${blocos}`;
+        await gravar(`${livroCol()}/b${String(b).padStart(3, "0")}`, { paginas: paginas.slice(b * 10, b * 10 + 10) });
+      }
+      // Remove blocos de um livro anterior maior.
+      for (let b = blocos; b < blocos + 50; b++) {
+        const ref = db.doc(`${livroCol()}/b${String(b).padStart(3, "0")}`);
+        if (!(await ref.get()).exists) break;
+        await ref.delete();
+      }
+      const nome = arquivo.name.replace(/\.pdf$/i, "").slice(0, 100);
+      await gravar(`${livroCol()}/indice`, { nome, total: paginas.length, capitulos });
+      livro = { nome, total: paginas.length, capitulos, indice: Livro.indice(paginas), paginas };
+      delete status.dataset.ocupado;
+      desenharLivro();
+      aviso(`Livro carregado: ${capitulos.length} partes encontradas.`);
+    } catch (err) {
+      delete status.dataset.ocupado;
+      status.textContent = "Não consegui ler o livro: " + (err.message || err.code || err);
+    } finally { e.target.value = ""; }
+  });
+
+  $("#m-capitulo").addEventListener("change", async (e) => {
+    privado.capitulo = e.target.value === "" ? null : e.target.value;
+    desenharLivro();
+    await mesa.salvarPrivado().catch(() => {});
+  });
+
+  $("#m-preparar").addEventListener("click", async () => {
+    const cap = livro?.capitulos.find((c) => String(c.n) === String(privado.capitulo));
+    if (!cap || !sample) return;
+    const botao = $("#m-preparar");
+    botao.disabled = true;
+    botao.textContent = "Preparando… (pode levar um ou dois minutos)";
+    try {
+      const texto = livro.paginas.slice(cap.ini, cap.fim + 1).join("\n\n").slice(0, 200000);
+      const r = await Mestre.prepararCapitulo(mesa, cap, texto, $("#m-modelo").value);
+      if (typeof r?.cenario_publico !== "string" || typeof r?.orientacao_privada !== "string") throw new Error("resposta em formato inesperado");
+      $("#m-cenario").value = r.cenario_publico.slice(0, 12000);
+      $("#m-orientacao").value = r.orientacao_privada.slice(0, 20000);
+      $("#m-cenario").dataset.editado = $("#m-orientacao").dataset.editado = "1";
+      if (!$("#m-titulo").value) { $("#m-titulo").value = livro.nome; $("#m-titulo").dataset.editado = "1"; }
+      aviso("Capítulo preparado. Revise e clique em Salvar preparação.");
+    } catch (err) {
+      aviso("Não consegui preparar o capítulo: " + (err.code || err.message || err), true);
+    } finally {
+      botao.textContent = "Preparar este capítulo com o Claude";
+      desenharLivro();
+    }
+  });
 
   // ---------- narração ao vivo ----------
   function mostrarNarracao(texto) {
@@ -533,6 +657,7 @@
       privado.criaturas ||= {};
       const h = await db.collection(`data/users/${eu}/lists/conversa`).orderBy("n", "asc").get().catch(() => null);
       historico = h ? h.docs.map((d) => d.data()) : [];
+      await carregarLivroSalvo();
       desenhar();
     }
     if (room) {
