@@ -12,3 +12,26 @@ for (const [nome, , props, req] of M.FERRAMENTAS) {
   assert(p <= 8, `${nome} profundidade ${p}`); assert(tam <= 4096, `${nome} ${tam} bytes`);
 }
 console.log("mestre.js ok;", M.FERRAMENTAS.length, "ferramentas");
+
+// Livro: trecho da cena atual, ler_paginas, marcar_pagina; passar a vez.
+(async () => {
+  const paginas = ["Intro", "Chapter 1: Vogler\nRead aloud...", "Ambush page", "Next"];
+  let salvo = 0;
+  const m = {
+    livro: { nome: "Livro", paginas, capitulos: [], indice: null }, privado: { pagina: 1 }, estado: { rodada: 3 },
+    acoes: { a: { rodada: 3, texto: "Ataco" }, b: { rodada: 3, texto: "", passou: true } },
+    personagens: () => [{ uid: "a", id: "p1", jogador: "A", ficha: { nome: "Tasslehoff" } }, { uid: "b", id: "p2", jogador: "B", ficha: { nome: "Kitiara" } },
+      { uid: "c", id: "p3", jogador: "C", ficha: { nome: "Sturm" } }],
+    entidade: () => null, salvarPrivado: async () => { salvo++; },
+  };
+  const t = M.trechoDoLivro(m);
+  assert(t.includes("[página 2]") && t.includes("[página 3]") && !t.includes("[página 4]"), t);
+  const ferr = Object.fromEntries(M.ferramentas(m, []).map((f) => [f.name, f]));
+  assert((await ferr.ler_paginas.execute({ inicio: 3, quantas: 2 })).includes("[página 4]"));
+  await ferr.marcar_pagina.execute({ pagina: 3, cena: "Emboscada" });
+  assert.equal(m.privado.pagina, 2); assert.equal(salvo, 1);
+  m.privado.resumo = "";
+  const entrada = M.entradaRodada({ ...m, estado: { rodada: 3 }, privado: { criaturas: {} } }, false);
+  assert(/Passaram a vez[^\n]*Kitiara/.test(entrada) && /Não responderam[^\n]*Sturm/.test(entrada) && entrada.includes("Tasslehoff"), entrada);
+  console.log("livro e passar a vez: ok");
+})().catch((e) => { console.error(e); process.exit(1); });

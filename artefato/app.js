@@ -85,6 +85,7 @@
     switch (ev.tipo) {
       case "narracao": return el2("div", "ev narracao", ev.texto);
       case "acao": return el2("div", "ev acao", el2("span", "quem", `${ev.quem}: `), ev.texto);
+      case "passou": return el2("div", "ev passou", `${ev.quem} passa a vez e acompanha o grupo.`);
       case "chat": return el2("div", "ev chat", el2("span", "quem", `${nomeDe(ev.por)}: `), ev.texto);
       case "sistema": return el2("div", "ev sistema", ev.texto);
       case "rolagem": return mec(el2("span", "quem", ev.quem), ev.descricao, ...dadosHtml(ev.dados, ev.total - ev.bonus),
@@ -153,23 +154,31 @@
   function desenhar() {
     $("#titulo").textContent = estado.titulo || "Mesa de D&D";
     document.title = estado.titulo ? `${estado.titulo} · Mesa de D&D` : "Mesa de D&D";
-    const status = $("#status");
-    status.classList.toggle("ocupado", !!estado.ocupado);
-    if (estado.ocupado) status.textContent = "O mestre está narrando…";
-    else if (estado.fase !== "jogo") status.textContent = souDono ? "Prepare a mesa na aba Mestre e comece quando o grupo tiver fichas." : "Preparação: crie sua ficha. O anfitrião começa a aventura.";
-    else {
-      const faltam = Object.keys(fichas).filter((u) => online.has(u) && acoes[u]?.rodada !== estado.rodada).map((u) => fichas[u].nome);
-      status.textContent = `Rodada ${estado.rodada}` + (faltam.length ? ` · aguardando: ${faltam.join(", ")}` : " · todos enviaram");
-    }
+    desenharStatus();
     if (estado.erro && souDono) faixa(estado.erro);
     $("#aba-mestre").hidden = !souDono;
     $("#enviar").disabled = !possoEscrever || (modo === "acao" && (estado.fase !== "jogo" || !fichas[eu]));
+    $("#passar").hidden = modo !== "acao";
+    $("#passar").disabled = !possoEscrever || estado.fase !== "jogo" || !fichas[eu] || !!estado.ocupado || acoes[eu]?.rodada === estado.rodada;
     desenharGrupo();
     desenharCombate();
     desenharDiario();
     desenharMestre();
     const pf = $("#painel-ficha");
     if (!pf.hidden && !pf.dataset.editando) desenharFicha();
+  }
+
+  function desenharStatus() {
+    const status = $("#status");
+    status.classList.toggle("ocupado", !!estado.ocupado);
+    if (estado.ocupado) status.textContent = "O mestre está narrando…";
+    else if (estado.fase !== "jogo") status.textContent = souDono ? "Prepare a mesa na aba Mestre e comece quando o grupo tiver fichas." : "Preparação: crie sua ficha. O anfitrião começa a aventura.";
+    else {
+      const faltam = Object.keys(fichas).filter((u) => online.has(u) && acoes[u]?.rodada !== estado.rodada).map((u) => fichas[u].nome);
+      const resta = estado.prazo_ate && faltam.length ? Math.max(0, Math.ceil((estado.prazo_ate - Date.now()) / 1000)) : null;
+      status.textContent = `Rodada ${estado.rodada}` + (faltam.length ? ` · aguardando: ${faltam.join(", ")}` : " · todos responderam") +
+        (resta !== null && estado.prazo_rodada === estado.rodada ? ` · o mestre segue em ${Math.floor(resta / 60)}:${String(resta % 60).padStart(2, "0")}` : "");
+    }
   }
 
   async function renomearPersonagem(uid, nome) {
@@ -200,11 +209,12 @@
       campo.addEventListener("keydown", (e) => { if (e.key === "Enter") campo.blur(); });
       const fr = f ? Math.max(0, Math.min(1, f.pv_atual / f.pv_max)) : 0;
       const acaoFeita = estado.fase === "jogo" && acoes[uid]?.rodada === estado.rodada;
+      const passou = acaoFeita && acoes[uid].passou;
       p.append(el("div", { class: "membro" + (online.has(uid) ? "" : " fora") },
         el("div", { class: "linha" },
           el("span", { class: "pessoa-nome" }, el("span", { class: "ponto" + (online.has(uid) ? " vivo" : ""), title: online.has(uid) ? "online" : "offline" }),
             uid === eu ? `${nomeDe(uid)} (você)` : nomeDe(uid)),
-          acaoFeita ? el2("span", "tag feito", "agiu") : null),
+          passou ? el2("span", "tag passou", "passou") : acaoFeita ? el2("span", "tag feito", "agiu") : null),
         campo,
         f ? el("div", { class: "membro-pv" },
           el("div", { class: "pv" + (fr <= 0.3 ? " baixo" : "") }, el("div", { style: `width:${fr * 100}%` })),
@@ -331,6 +341,14 @@
     }
   }
 
+  async function passarVez() {
+    if (!db || !eu || estado.fase !== "jogo" || !fichas[eu]) return;
+    try {
+      await gravar(`acoes/${eu}`, { rodada: estado.rodada, texto: "", passou: true, t: Date.now() });
+      await log({ tipo: "passou", quem: fichas[eu].nome });
+    } catch (e) { aviso("Não consegui passar a vez: " + (e.message || e.code), true); }
+  }
+
   // ---------- pedido de rolagem ----------
   function mostrarPedido(d) {
     pedidoAtual = d.id;
@@ -416,7 +434,7 @@
         abertura, modelo: $("#m-modelo").value, signal: controle.signal,
         onText: ({ text }) => {
           mostrarNarracao(text);
-          if (Date.now() - ultimoEnvio > 500) { ultimoEnvio = Date.now(); emitir(text); }
+          if (Date.now() - ultimoEnvio > 250) { ultimoEnvio = Date.now(); emitir(text); }
         },
       });
       await log({ tipo: "narracao", texto: r.narracao });
@@ -474,11 +492,30 @@
     } catch { /* tenta de novo na próxima rodada */ }
   }
 
+  let relogioPrazo = null;
   function talvezResolverSozinho() {
+    clearTimeout(relogioPrazo);
     if (!souDono || rodando || estado.ocupado || estado.fase !== "jogo" || !$("#m-auto").checked || !conduzir.autorizado) return;
     const presentes = Object.keys(fichas).filter((u) => online.has(u) || !room);
-    if (presentes.length && presentes.every((u) => acoes[u]?.rodada === estado.rodada)) conduzir(false);
+    const desta = presentes.filter((u) => acoes[u]?.rodada === estado.rodada);
+    if (presentes.length && desta.length === presentes.length) return conduzir(false);
+    // Prazo: conta da primeira ação de verdade (passar a vez não dispara o relógio).
+    const prazo = +$("#m-prazo").value * 1000;
+    const primeira = Math.min(...desta.filter((u) => !acoes[u].passou).map((u) => acoes[u].t || Date.now()));
+    const ate = prazo && Number.isFinite(primeira) ? primeira + prazo : null;
+    if (ate !== (estado.prazo_rodada === estado.rodada ? estado.prazo_ate : null)) {
+      estado.prazo_ate = ate; estado.prazo_rodada = ate ? estado.rodada : null;
+      gravar("mesa/estado", { ...estado }).catch(() => {});
+    }
+    const rodada = estado.rodada;
+    if (ate) relogioPrazo = setTimeout(() => {
+      if (rodando || estado.ocupado || estado.fase !== "jogo" || estado.rodada !== rodada || !$("#m-auto").checked) return;
+      log({ tipo: "sistema", texto: "Acabou o prazo: o mestre segue com quem respondeu." }).catch(() => {});
+      conduzir(false);
+    }, Math.max(0, ate - Date.now()));
   }
+  // Atualiza a contagem regressiva na barra de status.
+  setInterval(() => { if (estado.prazo_ate && estado.prazo_rodada === estado.rodada && !estado.ocupado) desenharStatus(); }, 1000);
 
   // ---------- livro da aventura (anfitrião) ----------
   const livroCol = () => `data/users/${eu}/lists/livro`;
@@ -490,7 +527,8 @@
       ...(livro?.capitulos || []).map((c) => new Option(`${c.n === 99 ? "" : c.n + ". "}${c.titulo} (p. ${c.ini + 1}–${c.fim + 1})`, String(c.n))));
     sel.value = atual;
     $("#m-preparar").disabled = !livro || !sample || !sel.value || rodando;
-    if (livro && !$("#m-livro-status").dataset.ocupado) $("#m-livro-status").textContent = `${livro.nome}: ${livro.total} páginas carregadas.`;
+    if (livro && !$("#m-livro-status").dataset.ocupado) $("#m-livro-status").textContent = `${livro.nome}: ${livro.total} páginas carregadas.` +
+      (Number.isInteger(privado.pagina) ? ` O mestre está na página ${privado.pagina + 1}${privado.cena ? ` (${privado.cena})` : ""}.` : "");
   }
 
   async function carregarLivroSalvo() {
@@ -540,6 +578,9 @@
 
   $("#m-capitulo").addEventListener("change", async (e) => {
     privado.capitulo = e.target.value === "" ? null : e.target.value;
+    // O marcador de página do mestre vai para o começo do capítulo escolhido.
+    const cap = livro?.capitulos.find((c) => String(c.n) === String(privado.capitulo));
+    if (cap) { privado.pagina = cap.ini; privado.cena = cap.titulo; }
     desenharLivro();
     await mesa.salvarPrivado().catch(() => {});
   });
@@ -568,17 +609,33 @@
   });
 
   // ---------- narração ao vivo ----------
+  // A narração chega aos pedaços; o texto aparece num ritmo contínuo, acelerando quando atrasa.
+  let alvoNarracao = "", mostrado = 0, quadro = null;
   function mostrarNarracao(texto) {
     if (!narracaoAoVivo) {
       narracaoAoVivo = el2("div", "ev narracao ao-vivo");
       $("#vazio")?.remove();
       $("#feed").append(narracaoAoVivo);
+      mostrado = 0;
     }
-    narracaoAoVivo.textContent = texto;
-    const feed = $("#feed");
-    feed.scrollTop = feed.scrollHeight;
+    if (!texto.startsWith(alvoNarracao.slice(0, mostrado))) mostrado = 0;
+    alvoNarracao = texto;
+    if (!quadro) quadro = requestAnimationFrame(passoNarracao);
   }
-  function fimNarracao() { narracaoAoVivo?.remove(); narracaoAoVivo = null; }
+  function passoNarracao() {
+    quadro = null;
+    if (!narracaoAoVivo) return;
+    const feed = $("#feed");
+    const noFim = feed.scrollHeight - feed.scrollTop - feed.clientHeight < 120;
+    const falta = alvoNarracao.length - mostrado;
+    if (falta > 0) {
+      mostrado += matchMedia("(prefers-reduced-motion: reduce)").matches ? falta : Math.max(1, Math.ceil(falta / 25));
+      narracaoAoVivo.textContent = alvoNarracao.slice(0, mostrado);
+      if (noFim) feed.scrollTop = feed.scrollHeight;
+    }
+    if (mostrado < alvoNarracao.length) quadro = requestAnimationFrame(passoNarracao);
+  }
+  function fimNarracao() { narracaoAoVivo?.remove(); narracaoAoVivo = null; alvoNarracao = ""; mostrado = 0; }
 
   // ---------- eventos da interface ----------
   document.querySelectorAll(".abas button").forEach((b) => b.addEventListener("click", () => {
@@ -593,6 +650,12 @@
     desenhar();
   }));
   $("#enviar").addEventListener("click", enviarTexto);
+  $("#passar").addEventListener("click", passarVez);
+  try { $("#m-prazo").value = localStorage.getItem("mesa-prazo") ?? "120"; } catch { /* sem armazenamento local */ }
+  $("#m-prazo").addEventListener("change", () => {
+    try { localStorage.setItem("mesa-prazo", $("#m-prazo").value); } catch { /* ok */ }
+    talvezResolverSozinho();
+  });
   $("#texto").addEventListener("keydown", (e) => { if (e.key === "Enter" && !e.shiftKey) { e.preventDefault(); enviarTexto(); } });
   $("#rolagem-botao").addEventListener("click", () => {
     if (pedidoAtual) room?.emit("rolei", { id: pedidoAtual }).catch(() => {});

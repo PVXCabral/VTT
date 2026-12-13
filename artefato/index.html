@@ -43,7 +43,10 @@
         <textarea id="texto" rows="3" placeholder="O que seu personagem faz?"></textarea>
         <div class="linha">
           <span class="dica">Enter envia · Shift+Enter quebra linha · no chat, /r 1d20+3 rola dados</span>
-          <button id="enviar">Enviar</button>
+          <span class="botoes-compositor">
+            <button id="passar" class="secundario" title="Seu personagem fica em silêncio e acompanha o grupo nesta rodada">Passar a vez</button>
+            <button id="enviar">Enviar</button>
+          </span>
         </div>
       </div>
       </div>
@@ -80,7 +83,15 @@
             <option value="quick">Rápido (mais simples)</option>
           </select>
         </label>
-        <label class="check-linha"><input type="checkbox" id="m-auto" checked> Resolver sozinho quando todos enviarem a ação</label>
+        <label class="check-linha"><input type="checkbox" id="m-auto" checked> Resolver sozinho quando todos enviarem a ação ou passarem a vez</label>
+        <label>Prazo para quem não responde
+          <select id="m-prazo">
+            <option value="0">Sem prazo (espera todos)</option>
+            <option value="60">1 minuto depois da primeira ação</option>
+            <option value="120" selected>2 minutos depois da primeira ação</option>
+            <option value="300">5 minutos depois da primeira ação</option>
+          </select>
+        </label>
         <button id="m-comecar">Começar aventura</button>
         <button id="m-resolver" class="secundario">Resolver rodada agora</button>
         <button id="m-parar" class="secundario" hidden>Parar o mestre</button>
