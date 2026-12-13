@@ -35,3 +35,14 @@ console.log("mestre.js ok;", M.FERRAMENTAS.length, "ferramentas");
   assert(/Passaram a vez[^\n]*Kitiara/.test(entrada) && /Não responderam[^\n]*Sturm/.test(entrada) && entrada.includes("Tasslehoff"), entrada);
   console.log("livro e passar a vez: ok");
 })().catch((e) => { console.error(e); process.exit(1); });
+
+// Recontar: relato cronológico do registro da mesa.
+{
+  const rel = M.relatoDoLog([
+    { tipo: "narracao", texto: "Chove em Vogler." }, { tipo: "acao", quem: "Tas", texto: "Pego a bolsa" },
+    { tipo: "chat", texto: "brb" }, { tipo: "ataque", quem: "Tas", alvo: "Baaz", ataque: "Hoopak", acertou: true, dano: 5 },
+    { tipo: "passou", quem: "Kit" },
+  ]);
+  assert(rel.includes("Chove em Vogler") && rel.includes("[Ação de Tas] Pego a bolsa") && !rel.includes("brb") && rel.includes("acerta, 5 de dano") && rel.includes("Kit passou"), rel);
+  console.log("relato para recontar: ok");
+}

@@ -200,3 +200,6 @@ input[type=checkbox] { width: 18px; height: 18px; flex: none; accent-color: var(
 .botoes-compositor { display: flex; gap: .4rem; }
 .tag.passou { color: var(--apagado); font-style: italic; }
 .ev.passou { color: var(--apagado); font-style: italic; }
+.feed:not(.mostrar-arquivo) .ev.arquivado { display: none; }
+.feed.mostrar-arquivo .ev.arquivado { opacity: .55; }
+#ver-arquivo { align-self: center; }

@@ -409,6 +409,51 @@ Como mestrar a aventura do livro
     return { entrada, saida, narracao: text.trim(), truncated };
   }
 
+  // Transforma o registro da mesa num relato cronológico para o mestre recontar.
+  function relatoDoLog(eventos, limite = 60000) {
+    const linhas = [];
+    for (const ev of eventos) {
+      const t = {
+        narracao: () => `[Mestre]\n${ev.texto}`,
+        acao: () => `[Ação de ${ev.quem}] ${ev.texto}`,
+        passou: () => `[${ev.quem} passou a vez]`,
+        rolagem: () => `(${ev.quem}: ${ev.descricao} = ${ev.total}${ev.sucesso === true ? ", sucesso" : ev.sucesso === false ? ", falha" : ""}${ev.motivo ? `; ${ev.motivo}` : ""})`,
+        ataque: () => `(${ev.quem} ataca ${ev.alvo} com ${ev.ataque}: ${ev.critico ? "crítico" : ev.acertou ? "acerta" : "erra"}${ev.acertou && ev.dano ? `, ${ev.dano} de dano` : ""}${ev.efeito ? `, ${ev.efeito}` : ""})`,
+        dano: () => `(dano ${ev.total} ${ev.tipo_dano || ""} em ${(ev.alvos || []).map((a) => `${a.nome}${a.efeito ? ` (${a.efeito})` : ""}`).join(", ")})`,
+        cura: () => `(${ev.quem} recupera ${ev.valor} PV)`,
+        criaturas: () => `(entram em cena: ${(ev.nomes || []).join(", ")})`,
+        combate: () => "(começa um combate)",
+        fim_combate: () => "(o combate termina)",
+        morte: () => `(${ev.quem}: salvaguarda contra a morte, ${ev.efeito})`,
+        diario: () => `(diário: ${ev.texto})`,
+      }[ev.tipo];
+      if (t) linhas.push(t());
+    }
+    let texto = linhas.join("\n\n");
+    if (texto.length > limite) texto = "(…o começo está no resumo da campanha…)\n\n" + texto.slice(-limite);
+    return texto;
+  }
+
+  // Recomeça a narração: introdução do cenário e dos arredores, depois reconta o que já foi jogado.
+  async function recontar(m, eventos, { modelo = "default", onText, signal }) {
+    const relato = relatoDoLog(eventos);
+    let livro = "";
+    if (m.livro) {
+      const cap = m.livro.capitulos.find((c) => String(c.n) === String(m.privado.capitulo));
+      if (cap) livro += `\n\n<livro_inicio_do_capitulo>\n${lerPaginas(m.livro, cap.ini, 3, 14000)}\n</livro_inicio_do_capitulo>`;
+      livro += trechoDoLivro(m);
+    }
+    const pedido = `${estadoAtual(m)}${livro}\n\n[Recomeço pedido pelo anfitrião]\n` +
+      `Recomece a narração da aventura desde o início, para o grupo ler de uma vez como um conto contínuo:\n` +
+      `1. Introdução: o mundo e a região, o que trouxe o grupo até aqui e, com mais detalhe, os arredores exatos onde os protagonistas começam (paisagem, clima, luz, sons, cheiros, quem está por perto). Apresente cada personagem em cena pelo que a ficha mostra (aparência, equipamento, postura), sem decidir o que sentem ou pensam. Use o começo do capítulo no livro, se houver.\n` +
+      `2. Depois de uma linha só com "* * *", reconte o que já foi jogado, em ordem e em prosa fluida, com as regras de narração de sempre. Seja fiel aos fatos registrados: quem fez o quê, o que deu certo ou errado, ferimentos, criaturas, itens, decisões e falas importantes. Pode reescrever, condensar e ligar as cenas, mas não invente resultados nem mude o que aconteceu.\n` +
+      `3. Termine exatamente na situação atual, com o grupo diante da próxima decisão.\n` +
+      `Nada de spoilers do que ainda não aconteceu. Não chame ferramentas.` +
+      (relato.trim() ? `\n\n<registro_da_mesa>\n${relato}\n</registro_da_mesa>` : `\n\nAinda não foi jogado nada: escreva só a introdução e termine diante da primeira decisão.`);
+    const { text, truncated } = await m.sample(conversa(m, pedido), { modelTier: modelo, signal, onText });
+    return { entrada: "[Recomeço pedido pelo anfitrião: recontar a aventura desde a introdução]", saida: text.trim(), narracao: text.trim(), truncated };
+  }
+
   // Resume as rodadas mais antigas quando a conversa cresce.
   async function resumir(m, modelo) {
     if (m.historico.length <= 14) return null;
@@ -439,5 +484,5 @@ Como mestrar a aventura do livro
     );
   }
 
-  return { rodada, resumir, prepararCapitulo, lerAtaque, entradaRodada, trechoDoLivro, ferramentas, FERRAMENTAS, INSTRUCOES };
+  return { rodada, recontar, relatoDoLog, resumir, prepararCapitulo, lerAtaque, entradaRodada, trechoDoLivro, ferramentas, FERRAMENTAS, INSTRUCOES };
 })();

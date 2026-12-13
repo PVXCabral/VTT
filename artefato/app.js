@@ -109,6 +109,24 @@
     }
   }
 
+  // O que veio antes do último recomeço fica escondido (dá para mostrar de novo).
+  let tRecomeco = 0;
+  function arquivarAntesDoRecomeco(docs) {
+    for (const d of docs) if (d.data().recomeco) tRecomeco = Math.max(tRecomeco, d.data().t || 0);
+    if (!tRecomeco) return;
+    const feed = $("#feed");
+    for (const no of feed.querySelectorAll(".ev[data-t]")) no.classList.toggle("arquivado", +no.dataset.t < tRecomeco);
+    let botao = $("#ver-arquivo");
+    if (!botao) {
+      botao = el("button", { id: "ver-arquivo", type: "button", class: "secundario mini", onclick: () => {
+        feed.classList.toggle("mostrar-arquivo");
+        botao.textContent = feed.classList.contains("mostrar-arquivo") ? "Esconder o registro anterior ao recomeço" : "Mostrar o registro anterior ao recomeço";
+      } }, "Mostrar o registro anterior ao recomeço");
+    }
+    const primeiro = [...feed.querySelectorAll(".ev[data-t]")].find((n) => +n.dataset.t >= tRecomeco);
+    if (primeiro) feed.insertBefore(botao, primeiro); else feed.prepend(botao);
+  }
+
   function adicionarEventos(docs) {
     const feed = $("#feed");
     const noFim = feed.scrollHeight - feed.scrollTop - feed.clientHeight < 80;
@@ -302,7 +320,8 @@
     const ocioso = !estado.ocupado && !rodando;
     $("#m-comecar").hidden = estado.fase === "jogo";
     $("#m-resolver").hidden = estado.fase !== "jogo";
-    $("#m-comecar").disabled = $("#m-resolver").disabled = !ocioso || !sample;
+    $("#m-comecar").disabled = $("#m-resolver").disabled = $("#m-recontar").disabled = !ocioso || !sample;
+    $("#m-recontar").hidden = estado.fase !== "jogo";
     $("#m-parar").hidden = !rodando;
     for (const [id, v] of [["m-titulo", estado.titulo], ["m-cenario", estado.cenario], ["m-orientacao", privado.orientacao]]) {
       const c = document.getElementById(id);
@@ -417,7 +436,7 @@
     get livro() { return livro; },
   };
 
-  async function conduzir(abertura) {
+  async function conduzir(abertura, recomeco = false) {
     if (rodando || !sample) return;
     rodando = true;
     controle = new AbortController();
@@ -430,21 +449,33 @@
     let ultimoEnvio = 0;
     const emitir = (texto) => room?.emit("narrando", { texto: texto.length > 3500 ? "…" + texto.slice(-3500) : texto }).catch(() => {});
     try {
-      const r = await Mestre.rodada(mesa, {
+      const opcoes = {
         abertura, modelo: $("#m-modelo").value, signal: controle.signal,
         onText: ({ text }) => {
           mostrarNarracao(text);
           if (Date.now() - ultimoEnvio > 250) { ultimoEnvio = Date.now(); emitir(text); }
         },
-      });
-      await log({ tipo: "narracao", texto: r.narracao });
+      };
+      let r;
+      if (recomeco) {
+        const s = await db.collection("log").orderBy("t", "asc").limit(1000).get();
+        let eventos = s.docs.map((d) => d.data());
+        // Se já houve um recomeço, ele conta a história até ali.
+        const ultimo = eventos.findLastIndex((e) => e.recomeco);
+        if (ultimo >= 0) eventos = eventos.slice(ultimo);
+        r = await Mestre.recontar(mesa, eventos, opcoes);
+      } else r = await Mestre.rodada(mesa, opcoes);
+      await log({ tipo: "narracao", texto: r.narracao, ...(recomeco ? { recomeco: true } : {}) });
       const n = (historico.at(-1)?.n || 0) + 1;
       const item = { n, entrada: r.entrada, saida: r.saida };
       historico.push(item);
       await gravar(`data/users/${eu}/lists/conversa/${"r" + String(n).padStart(5, "0")}`, item);
-      if (abertura) estado.fase = "jogo";
-      estado.rodada = (estado.rodada || 0) + 1;
-      if (estado.combate && !abertura) estado.combate.rodada += 1;
+      if (abertura || recomeco) estado.fase = "jogo";
+      // O recomeço não gasta a rodada: ações já declaradas continuam valendo.
+      if (!recomeco) {
+        estado.rodada = (estado.rodada || 0) + 1;
+        if (estado.combate && !abertura) estado.combate.rodada += 1;
+      }
       mesa.orientacaoNova = null;
       if (r.truncated) estado.erro = "A narração foi cortada no meio. Se precisar, peça ao mestre para continuar.";
       await resumirSePreciso();
@@ -682,6 +713,7 @@
     conduzir(true);
   });
   $("#m-resolver").addEventListener("click", () => { conduzir.autorizado = true; conduzir(false); });
+  $("#m-recontar").addEventListener("click", () => { conduzir.autorizado = true; conduzir(false, true); });
   $("#m-parar").addEventListener("click", () => controle?.abort());
   window.addEventListener("beforeunload", (e) => { if (rodando) { e.preventDefault(); e.returnValue = ""; } });
 
@@ -737,6 +769,7 @@
       }
       resolverNomes(docs.map((d) => d.data().por).filter(Boolean));
       adicionarEventos(docs);
+      arquivarAntesDoRecomeco(docs);
     });
     if (souDono && eu) {
       const p = await db.doc(`data/users/${eu}/mestre`).get().catch(() => null);
