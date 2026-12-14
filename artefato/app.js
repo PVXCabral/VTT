@@ -80,6 +80,7 @@
   const resultado = (s) => (s === true ? el2("span", "ok", "sucesso") : s === false ? el2("span", "nok", "falha") : null);
 
   function noDoEvento(ev) {
+    if (ev.oculto) return null; // escondido pelo anfitrião
     const mec = (...f) => el2("div", "ev mecanica", ...f);
     const motivo = ev.motivo ? el2("span", "motivo", `(${ev.motivo})`) : null;
     switch (ev.tipo) {
@@ -773,7 +774,7 @@
     db.collection("log").orderBy("t", "desc").limit(300).onSnapshot((s) => {
       const docs = [...s.docs].reverse();
       // Some do feed o que foi apagado (dentro da janela que a consulta cobre).
-      const ids = new Set(docs.map((d) => d.id));
+      const ids = new Set(docs.filter((d) => !d.data().oculto).map((d) => d.id));
       const desde = docs.length ? docs[0].data().t || 0 : 0;
       for (const no of $("#feed").querySelectorAll(".ev[data-id]")) {
         if (!ids.has(no.dataset.id) && +no.dataset.t >= desde) { no.remove(); renderizados.delete(no.dataset.id); }
