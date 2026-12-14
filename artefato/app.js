@@ -713,6 +713,17 @@
     conduzir(true);
   });
   $("#m-resolver").addEventListener("click", () => { conduzir.autorizado = true; conduzir(false); });
+  $("#m-limpar-chat").addEventListener("click", async () => {
+    const botao = $("#m-limpar-chat");
+    botao.disabled = true;
+    try {
+      const todos = await db.collection("log").orderBy("t", "asc").limit(1000).get();
+      let n = 0;
+      for (const d of todos.docs) if (d.data().tipo === "chat") { await db.doc(`log/${d.id}`).delete(); n++; }
+      aviso(n ? `${n} mensagens do chat apagadas.` : "O chat já estava vazio.");
+    } catch (e) { aviso("Não consegui apagar o chat: " + (e.message || e.code), true); }
+    botao.disabled = false;
+  });
   $("#m-recontar").addEventListener("click", () => { conduzir.autorizado = true; conduzir(false, true); });
   $("#m-parar").addEventListener("click", () => controle?.abort());
   window.addEventListener("beforeunload", (e) => { if (rodando) { e.preventDefault(); e.returnValue = ""; } });
