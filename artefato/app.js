@@ -524,10 +524,12 @@
     } catch { /* tenta de novo na próxima rodada */ }
   }
 
-  let relogioPrazo = null;
+  let relogioPrazo = null, destravado = false;
   function talvezResolverSozinho() {
     clearTimeout(relogioPrazo);
-    if (!souDono || rodando || estado.ocupado || estado.fase !== "jogo" || !$("#m-auto").checked || !conduzir.autorizado) return;
+    // A aventura já começou com um clique do anfitrião (e o consentimento do Claude), então daqui em diante
+    // o mestre segue sozinho, inclusive depois de recarregar a página.
+    if (!souDono || !sample || rodando || estado.ocupado || estado.fase !== "jogo" || !$("#m-auto").checked) return;
     const presentes = Object.keys(fichas).filter((u) => online.has(u) || !room);
     const desta = presentes.filter((u) => acoes[u]?.rodada === estado.rodada);
     if (presentes.length && desta.length === presentes.length) return conduzir(false);
@@ -727,6 +729,7 @@
   });
   $("#m-recontar").addEventListener("click", () => { conduzir.autorizado = true; conduzir(false, true); });
   $("#m-parar").addEventListener("click", () => controle?.abort());
+  $("#m-auto").addEventListener("change", talvezResolverSozinho);
   window.addEventListener("beforeunload", (e) => { if (rodando) { e.preventDefault(); e.returnValue = ""; } });
 
   // ---------- inicialização ----------
@@ -758,7 +761,15 @@
       clearTimeout(carregando);
       // Durante uma rodada, o anfitrião mantém o próprio estado (ele é quem escreve).
       if (!rodando) estado = s.exists ? structuredClone(s.data()) : { fase: "preparacao", rodada: 0 };
+      // Se a página do anfitrião fechou no meio de uma narração, a mesa ficaria travada em "narrando".
+      if (souDono && !rodando && estado.ocupado && !destravado) {
+        destravado = true;
+        estado.ocupado = false;
+        gravar("mesa/estado", { ...estado }).catch(() => {});
+      }
+      destravado = true;
       desenhar();
+      talvezResolverSozinho();
     }, (e) => faixa("Perdi a conexão com a mesa (" + e.code + "). Recarregue a página."));
     db.collection("fichas").onSnapshot((s) => {
       fichas = Object.fromEntries(s.docs.map((d) => [d.id, sanearFicha(d.data())]));
