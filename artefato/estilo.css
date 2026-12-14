@@ -203,3 +203,7 @@ input[type=checkbox] { width: 18px; height: 18px; flex: none; accent-color: var(
 .feed:not(.mostrar-arquivo) .ev.arquivado { display: none; }
 .feed.mostrar-arquivo .ev.arquivado { opacity: .55; }
 #ver-arquivo { align-self: center; }
+.ev.capitulo { align-self: stretch; max-width: none; text-align: center; padding: 1.2em 1em; margin: .8em 0; border-top: 1px solid var(--ouro); border-bottom: 1px solid var(--ouro); background: none; }
+.ev.capitulo .capitulo-titulo { font-family: "Cinzel", Georgia, serif; letter-spacing: .08em; text-transform: uppercase; color: var(--ouro); font-size: .95em; }
+.ev.capitulo .capitulo-gancho { font-family: "Crimson Pro", Georgia, serif; font-style: italic; font-size: 1.15em; line-height: 1.6; margin: .6em auto 0; max-width: 40em; white-space: pre-wrap; }
+.ev.capitulo.inicio { border-top: none; margin-top: 0; }

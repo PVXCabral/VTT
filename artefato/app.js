@@ -86,6 +86,11 @@
     switch (ev.tipo) {
       case "narracao": return el2("div", "ev narracao", ev.texto);
       case "acao": return el2("div", "ev acao", el2("span", "quem", `${ev.quem}: `), ev.texto);
+      case "capitulo": return el("div", { class: "ev capitulo" },
+        el2("div", "capitulo-titulo", `Fim do capítulo${ev.fim ? " " + ev.fim : ""}${ev.titulo ? " · " + ev.titulo : ""}`),
+        ev.cliffhanger ? el2("p", "capitulo-gancho", ev.cliffhanger) : null);
+      case "capitulo_inicio": return el("div", { class: "ev capitulo inicio" },
+        el2("div", "capitulo-titulo", `Capítulo ${ev.n} · ${ev.titulo}`));
       case "passou": return el2("div", "ev passou", `${ev.quem} passa a vez e acompanha o grupo.`);
       case "chat": return el2("div", "ev chat", el2("span", "quem", `${nomeDe(ev.por)}: `), ev.texto);
       case "sistema": return el2("div", "ev sistema", ev.texto);
@@ -190,7 +195,7 @@
   function desenharStatus() {
     const status = $("#status");
     status.classList.toggle("ocupado", !!estado.ocupado);
-    if (estado.ocupado) status.textContent = "O mestre está narrando…";
+    if (estado.ocupado) status.textContent = estado.preparando ? `O mestre está preparando ${estado.preparando}…` : "O mestre está narrando…";
     else if (estado.fase !== "jogo") status.textContent = souDono ? "Prepare a mesa na aba Mestre e comece quando o grupo tiver fichas." : "Preparação: crie sua ficha. O anfitrião começa a aventura.";
     else {
       const faltam = Object.keys(fichas).filter((u) => online.has(u) && acoes[u]?.rodada !== estado.rodada).map((u) => fichas[u].nome);
@@ -398,6 +403,7 @@
     get acoes() { return acoes; },
     get historico() { return historico; },
     orientacaoNova: null,
+    capituloEncerrado: null,
     porId: {},
     personagens() { return trabalho.lista; },
     entidade(id) {
@@ -472,6 +478,12 @@
       historico.push(item);
       await gravar(`data/users/${eu}/lists/conversa/${"r" + String(n).padStart(5, "0")}`, item);
       if (abertura || recomeco) estado.fase = "jogo";
+      if (!recomeco && privado.abrirCapitulo) { privado.abrirCapitulo = null; await mesa.salvarPrivado().catch(() => {}); }
+      if (mesa.capituloEncerrado) {
+        const fim = mesa.capituloEncerrado;
+        mesa.capituloEncerrado = null;
+        await prepararProximoCapitulo(fim);
+      }
       // O recomeço não gasta a rodada: ações já declaradas continuam valendo.
       if (!recomeco) {
         estado.rodada = (estado.rodada || 0) + 1;
@@ -641,6 +653,37 @@
       desenharLivro();
     }
   });
+
+  // Depois que o mestre encerra um capítulo, prepara o seguinte sem precisar do anfitrião.
+  async function prepararProximoCapitulo(fim) {
+    const cap = livro && Mestre.proximoCapitulo(mesa);
+    if (!cap) return;
+    estado.preparando = `o capítulo ${cap.n} (${cap.titulo})`;
+    await mesa.publicarEstado().catch(() => {});
+    desenhar();
+    try {
+      const texto = livro.paginas.slice(cap.ini, cap.fim + 1).join("\n\n").slice(0, 200000);
+      const r = await Mestre.prepararCapitulo(mesa, cap, texto, $("#m-modelo").value, fim.cliffhanger);
+      if (typeof r?.cenario_publico !== "string" || typeof r?.orientacao_privada !== "string") throw new Error("resposta em formato inesperado");
+      privado.capitulo = String(cap.n);
+      privado.pagina = cap.ini;
+      privado.cena = cap.titulo;
+      privado.orientacao = r.orientacao_privada.slice(0, 20000);
+      privado.abrirCapitulo = `capítulo ${cap.n} (${cap.titulo})`;
+      estado.cenario = r.cenario_publico.slice(0, 12000);
+      await mesa.salvarPrivado();
+      for (const id of ["m-cenario", "m-orientacao"]) delete document.getElementById(id).dataset.editado;
+      await log({ tipo: "capitulo_inicio", n: cap.n, titulo: cap.titulo });
+      aviso(`Capítulo ${cap.n} preparado. O mestre abre a primeira cena na próxima rodada.`);
+    } catch (err) {
+      privado.capitulo = String(cap.n);
+      privado.pagina = cap.ini;
+      await mesa.salvarPrivado().catch(() => {});
+      estado.erro = `Não consegui preparar o capítulo ${cap.n} sozinho (${err.code || err.message || err}). Na aba Mestre, clique em "Preparar este capítulo com o Claude" e depois em Salvar preparação.`;
+    } finally {
+      estado.preparando = null;
+    }
+  }
 
   // ---------- narração ao vivo ----------
   // A narração chega aos pedaços; o texto aparece num ritmo contínuo, acelerando quando atrasa.

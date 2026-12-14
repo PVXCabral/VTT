@@ -46,3 +46,21 @@ console.log("mestre.js ok;", M.FERRAMENTAS.length, "ferramentas");
   assert(rel.includes("Chove em Vogler") && rel.includes("[Ação de Tas] Pego a bolsa") && !rel.includes("brb") && rel.includes("acerta, 5 de dano") && rel.includes("Kit passou"), rel);
   console.log("relato para recontar: ok");
 }
+
+// Fim de capítulo: registra o cliffhanger e aponta o próximo (pula apêndices).
+(async () => {
+  const logs = [];
+  const m = {
+    livro: { nome: "L", paginas: ["a", "b", "c", "d"], capitulos: [{ n: 1, titulo: "Um", ini: 0, fim: 1 }, { n: 2, titulo: "Dois", ini: 2, fim: 2 }, { n: 99, titulo: "Ap", ini: 3, fim: 3, apendice: true }] },
+    privado: { capitulo: "1" }, estado: { rodada: 1 }, acoes: {}, personagens: () => [], entidade: () => null, log: async (e) => logs.push(e),
+  };
+  const f = Object.fromEntries(M.ferramentas(m, []).map((x) => [x.name, x]));
+  const r = await f.encerrar_capitulo.execute({ cliffhanger: "E então, a sombra." });
+  assert(r.proximo.includes("Capítulo 2"), r.proximo);
+  assert.equal(m.capituloEncerrado.proximo, 2);
+  assert.equal(logs[0].tipo, "capitulo"); assert.equal(logs[0].cliffhanger, "E então, a sombra.");
+  m.privado.capitulo = "2"; assert.equal(M.proximoCapitulo(m), null);
+  m.privado.abrirCapitulo = "capítulo 2 (Dois)";
+  assert(M.entradaRodada(m, false).includes("Começa agora o capítulo 2 (Dois)"));
+  console.log("fim de capítulo: ok");
+})().catch((e) => { console.error(e); process.exit(1); });

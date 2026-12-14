@@ -34,6 +34,7 @@ Como mestrar a aventura do livro
 - Entenda a estrutura da cena: o que o livro diz para descrever, o que os NPCs querem e sabem, o que acontece se o grupo fizer isto ou aquilo, os testes e CDs, os encontros e o tesouro. Os textos de leitura em voz alta (em inglês no livro) viram narração sua em português, adaptada ao que o grupo fez; não traduza palavra por palavra.
 - Siga a ordem e o tom do livro, mas o grupo decide: se ele sair do caminho, improvise de forma coerente com o livro (motivações dos NPCs, geografia, ameaças) e deixe as consequências levarem de volta à trama, sem forçar.
 - Notas do livro dirigidas ao mestre (segredos, táticas, o que acontece depois) ficam com você. Revele só o que os personagens descobrem na ficção.
+- Quando o grupo alcançar o desfecho do capítulo atual como o livro o descreve (e só então), narre o desfecho e chame encerrar_capitulo com um cliffhanger: duas a quatro frases que fecham o capítulo com tensão e deixam no ar o que vem a seguir, sem revelar segredos do próximo capítulo. A mesa prepara o próximo capítulo sozinha depois da rodada.
 - Quando o grupo avançar para outra cena ou local, chame marcar_pagina com a página onde ela está no livro, para o trecho certo chegar na próxima rodada.
 - Este livro quase não traz as fichas de estatística das criaturas; quando não estiverem lá, use as estatísticas oficiais que você conhece da criatura.`;
 
@@ -94,6 +95,9 @@ Como mestrar a aventura do livro
     ["marcar_pagina", "Marca em que página do livro o grupo está agora (a cena atual). O trecho dessa página e da seguinte chega a você em toda rodada.", {
       pagina: { type: "integer" }, cena: { type: "string", description: "Nome curto da cena ou local" },
     }, ["pagina"]],
+    ["encerrar_capitulo", "Encerra o capítulo atual quando o grupo chega ao desfecho dele no livro. Mostra aos jogadores uma marcação de fim de capítulo com o cliffhanger, e a mesa prepara o próximo capítulo sozinha.", {
+      cliffhanger: { type: "string", description: "Duas a quatro frases de suspense que fecham o capítulo, sem spoilers" },
+    }, ["cliffhanger"]],
     ["consultar_livro", "Pesquisa no texto do livro da aventura (por nomes de NPCs, locais, criaturas, eventos). Devolve até dois trechos com o número da página.", {
       consulta: { type: "string", description: "Palavras-chave, de preferência em inglês como no livro. Ex.: Vogler, Fewmaster Gholcag" },
     }, ["consulta"]],
@@ -133,6 +137,15 @@ Como mestrar a aventura do livro
     return linhas.join("\n");
   }
 
+  function capituloAtual(m) {
+    return m.livro?.capitulos.find((c) => String(c.n) === String(m.privado.capitulo)) || null;
+  }
+  function proximoCapitulo(m) {
+    const atual = capituloAtual(m);
+    if (!atual) return null;
+    return m.livro.capitulos.filter((c) => !c.apendice && c.n > atual.n).sort((a, b) => a.n - b.n)[0] || null;
+  }
+
   function lerPaginas(livro, ini, quantas, limite) {
     const partes = [];
     for (let i = Math.max(0, ini); i < Math.min(livro.paginas.length, ini + quantas); i++) partes.push(`[página ${i + 1}]\n${livro.paginas[i]}`);
@@ -159,6 +172,7 @@ Como mestrar a aventura do livro
     }
     let t = `[Rodada ${m.estado.rodada}]\n${estadoAtual(m)}`;
     if (m.orientacaoNova) t += `\n\nOrientação privada atualizada pelo anfitrião (não revele):\n${m.orientacaoNova}`;
+    if (m.privado.abrirCapitulo) t += `\n\nComeça agora o ${m.privado.abrirCapitulo}. O cenário e a orientação privada já são deste capítulo novo. Depois de resolver as ações acima, faça a transição (tempo, viagem, lugar) e abra a primeira cena do capítulo, ligando-a ao cliffhanger anterior.`;
     t += `\n\nAções declaradas:\n${acoes.join("\n") || "(nenhuma)"}`;
     if (passaram.length) t += `\n\nPassaram a vez (ficam em silêncio e acompanham o grupo; não decida ações por eles): ${passaram.join(", ")}`;
     if (sem.length) t += `\n\nNão responderam a tempo (acompanham o grupo; não decida ações por eles): ${sem.join(", ")}`;
@@ -377,13 +391,20 @@ Como mestrar a aventura do livro
         await m.salvarPrivado();
         return { ok: true, pagina: n };
       },
+      async encerrar_capitulo(i) {
+        const atual = capituloAtual(m), prox = proximoCapitulo(m);
+        const cliffhanger = str(i.cliffhanger).slice(0, 1200);
+        m.capituloEncerrado = { cliffhanger, proximo: prox ? prox.n : null };
+        await m.log({ tipo: "capitulo", fim: atual ? `${atual.n}` : "", titulo: atual?.titulo || "", cliffhanger });
+        return { ok: true, proximo: prox ? `Capítulo ${prox.n}: ${prox.titulo} (será preparado depois desta rodada)` : "não há próximo capítulo no livro" };
+      },
       async consultar_ficha(i) {
         const e = ent(i.id);
         return R.ehFicha(e) ? R.descricao(e, true) : e;
       },
     };
 
-    const doLivro = ["consultar_livro", "ler_paginas", "marcar_pagina"];
+    const doLivro = ["consultar_livro", "ler_paginas", "marcar_pagina", "encerrar_capitulo"];
     return FERRAMENTAS.filter(([name]) => !doLivro.includes(name) || m.livro).map(([name, description, properties, required]) => ({
       name, description, inputSchema: { type: "object", properties, required },
       async execute(input) {
@@ -426,6 +447,8 @@ Como mestrar a aventura do livro
         fim_combate: () => "(o combate termina)",
         morte: () => `(${ev.quem}: salvaguarda contra a morte, ${ev.efeito})`,
         diario: () => `(diário: ${ev.texto})`,
+        capitulo: () => `=== Fim do capítulo ${ev.fim} (${ev.titulo}). Cliffhanger: ${ev.cliffhanger} ===`,
+        capitulo_inicio: () => `=== Começa o capítulo ${ev.n}: ${ev.titulo} ===`,
       }[ev.tipo];
       if (t) linhas.push(t());
     }
@@ -470,8 +493,9 @@ Como mestrar a aventura do livro
   }
 
   // Prepara cenário público e orientação privada a partir do texto de um capítulo.
-  async function prepararCapitulo(m, cap, texto, modelo) {
-    const anteriores = m.privado.resumo ? `Resumo da campanha até aqui:\n${m.privado.resumo}\n\n` : "";
+  async function prepararCapitulo(m, cap, texto, modelo, gancho = "") {
+    const anteriores = (m.privado.resumo ? `Resumo da campanha até aqui:\n${m.privado.resumo}\n\n` : "") +
+      (gancho ? `O capítulo anterior terminou com este cliffhanger (o cenário novo deve continuar daí):\n${gancho}\n\n` : "");
     return m.sampleJson(
       `Você prepara material para um mestre de D&D controlado por IA, numa mesa com fichas e regras de D&D 5.5. ` +
       `Ele recebe um CENÁRIO PÚBLICO que os jogadores leem e uma ORIENTAÇÃO PRIVADA que só ele lê, e pode pesquisar o livro durante o jogo.\n\n` +
@@ -484,5 +508,5 @@ Como mestrar a aventura do livro
     );
   }
 
-  return { rodada, recontar, relatoDoLog, resumir, prepararCapitulo, lerAtaque, entradaRodada, trechoDoLivro, ferramentas, FERRAMENTAS, INSTRUCOES };
+  return { rodada, recontar, proximoCapitulo, relatoDoLog, resumir, prepararCapitulo, lerAtaque, entradaRodada, trechoDoLivro, ferramentas, FERRAMENTAS, INSTRUCOES };
 })();
